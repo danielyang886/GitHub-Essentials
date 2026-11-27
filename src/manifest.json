@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "GitHub Essentials",
+  "description": "Find ready-to-use downloads on GitHub repository pages.",
+  "version": "0.1.0",
+  "host_permissions": ["https://api.github.com/*"],
+  "background": { "service_worker": "download/background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://github.com/*"],
+      "js": ["download/page.js"],
+      "css": ["download/page.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}

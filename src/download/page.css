@@ -1,0 +1,65 @@
+.ghe-download-row {
+  display: flex;
+  justify-content: flex-end;
+  margin: 8px 16px;
+}
+
+#ghe-quick-download,
+#ghe-download-panel button {
+  font: inherit;
+  color: var(--fgColor-default, #1f2328);
+  background: var(--button-default-bgColor-rest, #f6f8fa);
+  border: 1px solid var(--borderColor-default, #d1d9e0);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+#ghe-quick-download {
+  min-height: 28px;
+  padding: 2px 10px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+#ghe-quick-download:hover,
+#ghe-download-panel button:hover {
+  background: var(--button-default-bgColor-hover, #eff2f5);
+}
+
+#ghe-quick-download[aria-busy="true"] { cursor: progress; }
+
+#ghe-download-panel {
+  position: fixed;
+  z-index: 1000;
+  top: 72px;
+  right: 12px;
+  width: min(352px, calc(100vw - 24px));
+  max-height: calc(100vh - 88px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  padding: 16px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--fgColor-default, #1f2328);
+  background: var(--overlay-bgColor, var(--bgColor-default, #fff));
+  border: 1px solid var(--borderColor-default, #d1d9e0);
+  border-radius: 10px;
+  box-shadow: var(--shadow-floating-medium, 0 8px 24px #1f232828);
+  overflow-wrap: anywhere;
+}
+
+#ghe-download-panel .ghe-download-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+#ghe-download-panel h2 { margin: 0; font-size: 16px; }
+#ghe-download-panel button { width: 28px; height: 28px; line-height: 1; font-size: 18px; }
+#ghe-download-panel p { margin: 8px 0 0; color: var(--fgColor-muted, #59636e); }
+#ghe-download-panel ul { list-style: none; padding: 0; margin: 10px 0 0; }
+#ghe-download-panel li + li { border-top: 1px solid var(--borderColor-muted, #d1d9e0); }
+#ghe-download-panel a { display: block; padding: 6px 0; color: var(--fgColor-accent, #0969da); }
