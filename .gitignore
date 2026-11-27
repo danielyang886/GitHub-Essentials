@@ -1,3 +1,9 @@
+# Local workflow records. Windows recovery copy: %LOCALAPPDATA%/GitHub-Essentials/workflow/
+/AGENTS.md
+/TASKS.md
+/RESOURCES.md
+/REPOSITORY.md
+
 # Local secrets and signing keys
 .env
 .env.*
