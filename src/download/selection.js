@@ -1,7 +1,41 @@
 const GHESelection = (() => {
   "use strict";
 
-  async function readFile(base, file, signal) {
+  const maxBytes = 32 * 1024 * 1024;
+  const sizeLimit = "Select up to 1,000 files totaling at most 32 MiB per download.";
+
+  async function readBytes(response, limit, limitMessage, reserve = () => {}) {
+    const reader = response.body.getReader();
+    const chunks = [];
+    let length = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        length += value.length;
+        if (length > limit) throw new Error(limitMessage);
+        reserve(value.length);
+        chunks.push(value);
+      }
+    } catch (error) {
+      await reader.cancel().catch(() => {});
+      throw error;
+    }
+    const bytes = new Uint8Array(length);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.length;
+    }
+    return bytes;
+  }
+
+  function isLfsPointer(bytes) {
+    const pointer = /^version https:\/\/git-lfs\.github\.com\/spec\/v1\r?\n(?:ext-[^\n]*\n)*oid sha256:[0-9a-f]{64}\r?\nsize \d+\s*$/;
+    return bytes.length <= 1024 && pointer.test(new TextDecoder().decode(bytes));
+  }
+
+  async function readFile(base, file, signal, reserve) {
     const url = base + file.path.split("/").map(encodeURIComponent).join("/");
     const timeout = AbortSignal.timeout(30000);
     try {
@@ -9,32 +43,21 @@ const GHESelection = (() => {
         credentials: "omit", referrerPolicy: "no-referrer", redirect: "error",
         signal: AbortSignal.any([signal, timeout])
       });
-      if (!response.ok) {
+      if (response.status !== 200) {
         throw new Error("GitHub could not provide " + file.path + " (HTTP " + response.status + ").");
       }
-      // Raw responses can be chunked or compressed. Bound the decoded bytes by the Git tree size.
-      const bytes = new Uint8Array(file.size);
-      const reader = response.body.getReader();
-      let offset = 0;
       const mismatch = "The contents of " + file.path + " do not match this revision.";
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value.length > bytes.length - offset) {
-          await reader.cancel();
-          throw new Error(mismatch);
-        }
-        bytes.set(value, offset);
-        offset += value.length;
+      const bytes = await readBytes(response, file.size ?? maxBytes, file.sha ? mismatch : sizeLimit, reserve);
+      // The GitHub directory page pins the revision. The REST tree also supplies each blob's hash and size.
+      if (file.sha) {
+        if (bytes.length !== file.size) throw new Error(mismatch);
+        const header = new TextEncoder().encode("blob " + bytes.length + "\0");
+        const object = new Blob([header, bytes]);
+        const digest = await crypto.subtle.digest("SHA-1", await object.arrayBuffer());
+        const sha = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+        if (sha !== file.sha) throw new Error(mismatch);
       }
-      if (offset !== bytes.length) throw new Error(mismatch);
-      const header = new TextEncoder().encode("blob " + bytes.length + "\0");
-      const object = new Blob([header, bytes]);
-      const digest = await crypto.subtle.digest("SHA-1", await object.arrayBuffer());
-      const sha = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
-      if (sha !== file.sha) throw new Error(mismatch);
-      const lfsPointer = /^version https:\/\/git-lfs\.github\.com\/spec\/v1\r?\n(?:ext-[^\n]*\n)*oid sha256:[0-9a-f]{64}\r?\nsize \d+\s*$/;
-      if (bytes.length <= 1024 && lfsPointer.test(new TextDecoder().decode(bytes))) {
+      if (isLfsPointer(bytes)) {
         throw new Error(file.path + " is stored in Git LFS. Use the file’s GitHub download instead.");
       }
       return bytes;
@@ -68,6 +91,16 @@ const GHESelection = (() => {
       throw new Error("Could not reach the extension. Try again.");
     }
     signal.throwIfAborted();
+    if (result?.webFallback) {
+      try { result = await GHEWeb.selectedFiles(selection, signal); }
+      catch (error) {
+        signal.throwIfAborted();
+        throw new Error(error.name === "TimeoutError" ? "GitHub took too long to list this selection. Try again." :
+          error instanceof TypeError ? "Could not read this selection from GitHub. Check your connection and try again." :
+          error.message);
+      }
+    }
+    signal.throwIfAborted();
     if (result?.error) throw new Error(result.error);
     if (!Array.isArray(result?.files) || !result.files.length) {
       throw new Error("GitHub did not return any files for this selection.");
@@ -83,12 +116,17 @@ const GHESelection = (() => {
     const transfer = AbortSignal.any([signal, group.signal]);
     let next = 0;
     let finished = 0;
+    let transferred = 0;
+    function reserve(count) {
+      transferred += count;
+      if (transferred > maxBytes) throw new Error(sizeLimit);
+    }
     async function worker() {
       while (next < files.length) {
         transfer.throwIfAborted();
         const index = next++;
         const file = files[index];
-        const bytes = await readFile(base, file, transfer);
+        const bytes = await readFile(base, file, transfer, reserve);
         transfer.throwIfAborted();
         entries[index] = { name: file.path.slice(start), bytes };
         finished++;
@@ -108,5 +146,5 @@ const GHESelection = (() => {
     }
   }
 
-  return { download, save };
+  return { download, save, readBytes, isLfsPointer };
 })();

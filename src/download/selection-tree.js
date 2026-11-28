@@ -18,16 +18,16 @@ async function selectedFiles({ owner, repo, ref, path, kind }) {
     revision = resolved?.sha;
     root = resolved?.commit?.tree?.sha;
     if (!isObjectId(revision) || !isObjectId(root)) {
-      throw new Error("This version is unavailable through GitHub’s public API.");
+      throw new GitHubApiError("This version is unavailable through GitHub’s public API.");
     }
   }
   async function readTree(sha, recursive = false) {
     if (!isObjectId(sha)) throw new Error("GitHub returned an invalid tree identifier.");
     const query = recursive ? "?recursive=1" : "";
     const result = await readApi(repoPath + "/git/trees/" + sha + query, signal, true);
-    if (!result) throw new Error("This version or folder is unavailable through GitHub’s public API.");
+    if (!result) throw new GitHubApiError("This version or folder is unavailable through GitHub’s public API.");
     if (result.truncated !== false || !Array.isArray(result.tree)) {
-      throw new Error("GitHub could not provide the complete directory listing. Try a smaller selection.");
+      throw new GitHubApiError("GitHub could not provide the complete directory listing. Try a smaller selection.");
     }
     return result.tree;
   }

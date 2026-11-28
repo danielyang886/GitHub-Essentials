@@ -90,13 +90,15 @@
     try {
       const response = await fetch(choice.url.href, { credentials: "omit", signal: AbortSignal.timeout(20000) });
       const finalUrl = safeUrl(response.url);
-      if (!response.ok || !["github.com", "raw.githubusercontent.com"].includes(finalUrl?.hostname)) throw new Error();
-      const blob = await response.blob();
+      if (response.status !== 200 || !["github.com", "raw.githubusercontent.com"].includes(finalUrl?.hostname)) throw new Error();
+      const bytes = await GHESelection.readBytes(response, 1024 * 1024, "This script is larger than 1 MiB.");
+      if (!bytes.length || GHESelection.isLfsPointer(bytes)) throw new Error();
       if (panel !== dialog || location.pathname !== path) return;
-      GHESelection.save(blob, choice.name);
+      GHESelection.save(new Blob([bytes]), choice.name);
       closePanel(true);
-    } catch {
-      status.textContent = "The file could not be downloaded. Select it to try again.";
+    } catch (error) {
+      status.textContent = error.message === "This script is larger than 1 MiB." ? error.message :
+        "The file could not be downloaded. Select it to try again.";
     } finally {
       dialog.removeAttribute("aria-busy");
     }
@@ -199,9 +201,15 @@
       tag = visibleTag(path);
       const arch = await deviceArchitecture();
       if (!current()) return;
-      const result = await chrome.runtime.sendMessage({
+      const query = {
         type: "quick-download", ...repository, tag, arch, os: navigator.userAgentData?.platform || navigator.platform
-      });
+      };
+      let result = await chrome.runtime.sendMessage(query).catch(() => null);
+      if (!current()) return;
+      if (!result || result.error || result.notice) {
+        const web = await GHEReleasePage.find(query).catch(() => null);
+        if (web && (!result?.groups?.length || web.groups.length || web.official || !web.notice)) result = web;
+      }
       if (!current()) return;
       if (!result || result.error) throw new Error();
       const groups = [];

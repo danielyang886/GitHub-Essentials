@@ -30,16 +30,14 @@ function assetArchitecture(name) {
   return arches.size === 1 ? [...arches][0] : "";
 }
 
-function releaseGroup(release, path, latest, os, arch) {
+function releaseGroup(release, assets, latest, os, arch) {
   const tag = release.tag_name;
-  const base = "https://github.com/" + path + "/releases/download/" + encodeURIComponent(tag) + "/";
-  const choices = (release.assets || []).filter(asset => asset.state === "uploaded" && asset.size > 0 &&
-    !isSidecar(asset.name)).map(({ name }) => {
+  const choices = assets.filter(({ name }) => !isSidecar(name)).map(({ name, url }) => {
     const tokens = name.toLowerCase().replaceAll("_", "-");
     const labels = platforms.filter(([, pattern, extension]) => pattern.test(tokens) || extension.test(name))
       .map(([label]) => label);
     return { name, platform: labels.join(" / "), arch: assetArchitecture(tokens),
-      url: base + encodeURIComponent(name) };
+      url };
   });
   function rank(choice) {
     if (choice.platform !== os || !os) return 0;
@@ -63,4 +61,26 @@ function deviceOS(value) {
   if (/^mac/i.test(value)) return "macOS";
   if (/linux/i.test(value)) return "Linux";
   return "";
+}
+
+function isRootScript(name, repo) {
+  name = name.toLowerCase();
+  const script = name.match(/^(.+)\.(?:sh|ps1|bat|cmd|py|js|mjs|pl|rb|lua)$/);
+  return name.endsWith(".user.js") || (script && (script[1] === repo.toLowerCase() || script[1] === "install"));
+}
+
+function officialDownload(homepage, links) {
+  // A download link in the maintainer's notes must belong to their declared site.
+  let site;
+  try { site = new URL(homepage); } catch { return null; }
+  if (site.protocol !== "https:" || site.username || site.password || site.port ||
+      /(^|\.)github\.com$/i.test(site.hostname)) return null;
+  for (const [text, href] of links) {
+    if (!/\bdownloads?\b|下载/i.test(text)) continue;
+    try {
+      const url = new URL(href);
+      if (url.origin === site.origin && !url.username && !url.password) return { url: url.href };
+    } catch { /* Ignore malformed links in release notes. */ }
+  }
+  return /(?:^|\/)downloads?(?:\/|\.html?$|$)/i.test(site.pathname) ? { url: site.href } : null;
 }
