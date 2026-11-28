@@ -65,7 +65,7 @@ const GHESelection = (() => {
     try {
       result = await chrome.runtime.sendMessage({ ...selection, type: "selected-download" });
     } catch {
-      throw new Error("Could not reach the extension. Refresh this GitHub page and try again.");
+      throw new Error("Could not reach the extension. Try again.");
     }
     signal.throwIfAborted();
     if (result?.error) throw new Error(result.error);
@@ -73,8 +73,8 @@ const GHESelection = (() => {
       throw new Error("GitHub did not return any files for this selection.");
     }
 
-    const { owner, repo, commit, path, kind } = selection;
-    const base = "https://raw.githubusercontent.com/" + owner + "/" + repo + "/" + commit + "/";
+    const { owner, repo, path, kind } = selection;
+    const base = "https://raw.githubusercontent.com/" + owner + "/" + repo + "/" + result.revision + "/";
     const files = result.files;
     const start = path.lastIndexOf("/") + 1;
     const name = path.slice(start);

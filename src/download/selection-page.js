@@ -2,9 +2,6 @@
   "use strict";
 
   const cellSelector = ".react-directory-row .react-directory-filename-cell";
-  const dataSelector = 'react-app[app-name="code-view"] script[data-target="react-app.embeddedData"]';
-  const oldScripts = new WeakSet();
-  let embedded, snapshot;
   let page = location.pathname;
   let job, notice, returnFocus;
 
@@ -28,12 +25,10 @@
   }
 
   function resetPage() {
-    if (embedded) oldScripts.add(embedded);
     job?.abort();
     notice?.remove();
     job = returnFocus = null;
     page = location.pathname;
-    snapshot = null;
   }
 
   function rowTarget(link) {
@@ -43,65 +38,43 @@
     if (!row || !listing || row[1].toLowerCase() !== listing[1].toLowerCase() ||
         row[2].toLowerCase() !== listing[2].toLowerCase()) return null;
     return { owner: row[1], repo: row[2], kind: row[3] === "tree" ? "folder" : "file",
-      tail: decodeURIComponent(row[4]), directory: decodeURIComponent(listing[3] || "") };
+      tail: row[4], directory: listing[3] || "" };
   }
 
-  async function loadRoute(script) {
-    const originalPath = script?.closest("react-app")?.getAttribute("initial-path")?.split("?")[0];
-    let payload;
-    if (script && !oldScripts.has(script) && originalPath === location.pathname) {
-      payload = JSON.parse(script.textContent).payload;
-    } else {
-      // React keeps the initial script. Capture the cached navigation response as the
-      // new listing mounts, before a later visit can update the same branch's cache.
-      const response = await fetch(location.pathname + location.search, {
-        cache: "only-if-cached", mode: "same-origin", credentials: "omit", redirect: "error",
-        headers: {
-          Accept: "application/json", "X-Requested-With": "XMLHttpRequest",
-          "X-GitHub-Client-Version": document.querySelector('meta[name="release"]')?.content || ""
-        }
-      });
-      if (!response.ok || !response.headers.get("Content-Type")?.includes("json")) return null;
-      payload = (await response.json()).payload;
+  function displayedItem({ owner, repo, kind, tail, directory }, name) {
+    const item = decodeURIComponent(tail);
+    const current = decodeURIComponent(directory);
+    const picker = document.getElementById("ref-picker-repos-header-ref-selector");
+    const label = picker?.getAttribute("aria-label")?.match(/^(.+) (branch|tag)$/);
+    const base = `/${owner}/${repo}/tree/`;
+    // The GitHub breadcrumb marks the end of the ref, even when its name contains slashes.
+    const root = [...document.querySelectorAll('a[data-testid="breadcrumbs-repo-link"]')]
+      .map(link => link.origin === location.origin && decodeURIComponent(link.pathname))
+      .find(path => path && path.startsWith(base) && item.startsWith(path.slice(base.length) + "/"));
+    const named = label && item.startsWith(label[1] + "/") ? label[1] : "";
+    const rowRef = !current && name && item.endsWith("/" + name) ? item.slice(0, -name.length - 1) : "";
+    const ref = root?.slice(base.length) || named || rowRef || decodeURIComponent(tail.split("/", 1)[0]);
+    const path = item.slice(ref.length + 1);
+    // GitHub normalizes HEAD and short commits to a full ID in its row links.
+    const routeRef = current.split("/", 1)[0];
+    const alias = /^[a-f0-9]{40}$/i.test(ref) && (routeRef === "HEAD" ||
+      (/^[a-f0-9]{4,39}$/i.test(routeRef) && ref.startsWith(routeRef.toLowerCase())));
+    const shown = alias ? ref + current.slice(routeRef.length) : current;
+    if (!item.startsWith(ref + "/") || (shown && shown !== ref &&
+        !(shown.startsWith(ref + "/") && item.startsWith(shown + "/")))) {
+      throw new Error("This file or folder is unavailable at the current version.");
     }
-    const route = payload?.codeViewTreeRoute || payload?.codeViewRepoRoute;
-    if (!/^[a-f0-9]{40}$/i.test(route?.refInfo?.currentOid) || !Array.isArray(route.tree?.items)) return null;
-    return { ref: route.refInfo, folder: route.path === "/" ? "" : route.path,
-      paths: new Set(route.tree.items.map(item => item.path)) };
-  }
-
-  function captureRoute() {
-    const script = document.querySelector(dataSelector);
-    if (!snapshot || embedded !== script) {
-      embedded = script;
-      snapshot = loadRoute(script).catch(() => null);
-    }
-  }
-
-  async function displayedItem({ owner, repo, kind, tail, directory }) {
-    const pinned = directory.split("/", 1)[0];
-    if (/^[a-f0-9]{40}$/i.test(pinned) && tail.startsWith(directory + "/")) {
-      return { owner, repo, kind, commit: pinned, path: tail.slice(pinned.length + 1) };
-    }
-    const route = await snapshot;
-    if (route && tail.startsWith(route.ref.name + "/")) {
-      const { ref, folder, paths } = route;
-      const path = tail.slice(ref.name.length + 1);
-      const shownRef = folder ? directory.slice(0, -(folder.length + 1)) : directory;
-      const matchesRef = shownRef === ref.name || shownRef === "HEAD" || (!directory && !folder) ||
-        (/^[a-f0-9]{4,39}$/i.test(shownRef) && ref.currentOid.startsWith(shownRef));
-      if (matchesRef && (!folder || directory.endsWith("/" + folder)) && paths.has(path)) {
-        return { owner, repo, kind, path, commit: ref.currentOid };
-      }
-    }
-    throw new Error("Could not confirm the displayed commit. Refresh this directory or press Y to pin its version, then try again.");
+    const namespace = ref === named && !/^refs\/(?:heads|tags)\//.test(ref) ?
+      (label[2] === "tag" ? "refs/tags/" : "refs/heads/") : "";
+    return { owner, repo, kind, path, ref: namespace + ref };
   }
 
   async function start(event) {
     event.preventDefault();
     event.stopPropagation();
     const button = event.currentTarget;
-    const target = rowTarget(button.parentElement.querySelector("a[href]"));
+    const link = button.parentElement.querySelector("a[href]");
+    const target = rowTarget(link);
     if (!target || button.hasAttribute("aria-busy")) return;
     if (page !== location.pathname) resetPage();
     if (job) {
@@ -115,8 +88,7 @@
     button.setAttribute("aria-busy", "true");
     setStatus("Preparing download…");
     try {
-      const item = await displayedItem(target);
-      signal.throwIfAborted();
+      const item = displayedItem(target, link.title);
       await GHESelection.download(item, signal, message => { if (!signal.aborted) setStatus(message); });
       if (!signal.aborted) setStatus("Download started.");
     } catch (error) {
@@ -169,12 +141,9 @@
       }
     }
     for (const cell of cells) if (cell.isConnected) syncCell(cell);
-    if (cells.size) captureRoute();
   }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["href"] });
   window.navigation?.addEventListener("currententrychange", () => { if (page !== location.pathname) resetPage(); });
   window.addEventListener("popstate", () => { if (page !== location.pathname) resetPage(); });
   window.addEventListener("pagehide", () => { job?.abort(); notice?.remove(); });
-  const initialCells = document.querySelectorAll(cellSelector);
-  if (initialCells.length) captureRoute();
-  initialCells.forEach(syncCell);
+  document.querySelectorAll(cellSelector).forEach(syncCell);
 })();

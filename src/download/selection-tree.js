@@ -1,18 +1,30 @@
 "use strict";
 
-async function selectedFiles({ owner, repo, commit, path, kind }) {
+async function selectedFiles({ owner, repo, ref, path, kind }) {
   const isObjectId = value => typeof value === "string" && /^[0-9a-f]{40}$/i.test(value);
   const validPath = value => typeof value === "string" && value.split("/").every(part =>
     part && part !== "." && part !== ".." && !/^[a-z]:/i.test(part) && !/[\\\x00-\x1f\x7f]/.test(part));
-  if (!isObjectId(commit) || !validPath(path) || !["file", "folder"].includes(kind)) {
-    throw new Error("The selected path or version could not be confirmed. Refresh the page and try again.");
+  if (!validPath(ref) || !validPath(path) || !["file", "folder"].includes(kind)) {
+    throw new Error("The selected path or version cannot be downloaded safely.");
   }
 
   const signal = AbortSignal.timeout(30000);
+  const repoPath = owner + "/" + repo;
+  let revision = ref;
+  let root = ref;
+  if (!isObjectId(ref)) {
+    // Resolve the ref once so the tree and every file come from the same revision.
+    const resolved = await readApi(repoPath + "/commits/" + encodeURIComponent(ref), signal, true);
+    revision = resolved?.sha;
+    root = resolved?.commit?.tree?.sha;
+    if (!isObjectId(revision) || !isObjectId(root)) {
+      throw new Error("This version is unavailable through GitHub’s public API.");
+    }
+  }
   async function readTree(sha, recursive = false) {
     if (!isObjectId(sha)) throw new Error("GitHub returned an invalid tree identifier.");
     const query = recursive ? "?recursive=1" : "";
-    const result = await readApi(owner + "/" + repo + "/git/trees/" + sha + query, signal, true);
+    const result = await readApi(repoPath + "/git/trees/" + sha + query, signal, true);
     if (!result) throw new Error("This version or folder is unavailable through GitHub’s public API.");
     if (result.truncated !== false || !Array.isArray(result.tree)) {
       throw new Error("GitHub could not provide the complete directory listing. Try a smaller selection.");
@@ -27,7 +39,7 @@ async function selectedFiles({ owner, repo, commit, path, kind }) {
   }
 
   // Non-recursive lookups only read the ancestors needed to reach the selected node.
-  let node = { type: "tree", mode: "040000", sha: commit };
+  let node = { type: "tree", mode: "040000", sha: root };
   for (const part of path.split("/")) {
     if (entryKind(node) !== "folder") throw new Error("The selected path is unavailable at this version.");
     node = (await readTree(node.sha)).find(entry => entry.path === part);
@@ -57,5 +69,5 @@ async function selectedFiles({ owner, repo, commit, path, kind }) {
     files.push({ path: kind === "file" ? path : path + "/" + entry.path, size: entry.size, sha: entry.sha });
   }
   if (!files.length) throw new Error("The selected folder has no downloadable files.");
-  return { files };
+  return { revision, files };
 }

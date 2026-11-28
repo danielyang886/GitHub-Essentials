@@ -65,7 +65,7 @@ function rootScripts(files, project, ref, isTag) {
   }).map(({ name }) => ({ name, url: base + encodeURIComponent(name) + "?download=1" }));
 }
 
-async function findDownloads({ owner, repo, tag, os }) {
+async function findDownloads({ owner, repo, tag, os, arch }) {
   const path = owner + "/" + repo;
   const signal = AbortSignal.timeout(20000);
   const platform = deviceOS(os);
@@ -76,36 +76,40 @@ async function findDownloads({ owner, repo, tag, os }) {
   }
 
   // GitHub's Latest designation can refer to a release outside the recent page.
-  const [latest, page] = await Promise.all([read("/releases/latest", true),
+  const [marked, page] = await Promise.all([read("/releases/latest", true),
     tag ? read("/releases/tags/" + encodeURIComponent(tag), true) : read("/releases?per_page=4")]);
-  const recent = tag ? [page || (latest?.tag_name === tag && latest)] : [latest, ...(page || []).slice(0, 3)];
-  const releases = recent.filter((r, i) => r && !r.draft && recent.findIndex(item => item?.id === r.id) === i);
-  const groups = releases.map(r => releaseGroup(r, path, latest?.tag_name, platform))
+  const recent = Array.isArray(page) ? page : [];
+  const latest = [marked, ...recent].find(r => r && !r.draft && !r.prerelease);
+  const primary = tag ? page || (latest?.tag_name === tag ? latest : null) : latest;
+  const others = tag ? [latest] : recent;
+  const candidates = [primary, ...others];
+  const releases = candidates.filter((r, i) => r && !r.draft &&
+    candidates.findIndex(item => item?.tag_name === r.tag_name) === i);
+  const groups = releases.map(r => releaseGroup(r, path, latest?.tag_name, platform, arch))
     .filter(group => group.choices.length);
-  const primary = releases[0];
+  const primaryGroup = groups.find(group => group.tag === primary?.tag_name);
+  if (tag && primaryGroup) groups.splice(1);
+
   let official = null;
-  if (!primary || groups[0]?.tag !== primary.tag_name) {
+  let source = false;
+  const sourceTag = tag || primary?.tag_name;
+  if (!groups.length || (tag && !primaryGroup)) {
     const project = await read("");
     if (project) {
       official = officialDownload(project.homepage, releases);
-      const ref = tag || primary?.tag_name || project.default_branch;
-      const files = await read("/contents?ref=" + encodeURIComponent(ref), true);
-      if (tag && !primary && !files) notice ||= "This tag is unavailable through GitHub’s public API.";
+      const ref = sourceTag || project.default_branch;
+      const files = ref && await read("/contents?ref=" + encodeURIComponent(ref), true);
       if (Array.isArray(files)) {
-        const choices = rootScripts(files, project, ref, Boolean(tag || primary));
+        const choices = rootScripts(files, project, ref, Boolean(sourceTag));
         if (choices.length) groups.unshift({ tag: ref, latest: ref === latest?.tag_name,
           prerelease: Boolean(primary?.prerelease), choices });
       }
     }
+    source = !official;
   }
 
-  const more = tag ? !groups.length && Boolean(latest && latest.tag_name !== tag) : page?.length > 3;
-  if (!groups.length && !official && !more && notice) throw new Error(notice);
-  const only = groups.length === 1 && groups[0].choices.length === 1 && groups[0].choices[0];
-  const direct = Boolean(only && releases.length === 1 && !more && !notice && !official &&
-    !groups[0].prerelease && only.platform && only.platform === platform &&
-    /\.(?:exe|msi|msix|dmg|deb|rpm|appimage|apk|zip|7z|tgz|tar\.(?:gz|xz|zst))$/i.test(only.name));
-  return { groups, direct, official, more, notice };
+  const more = Boolean(notice || (tag ? latest && latest.tag_name !== tag : recent.length === 4));
+  return { groups, direct: !notice && primaryGroup?.direct, official, source, sourceTag, more, notice };
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {

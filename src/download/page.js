@@ -20,14 +20,21 @@
     if (release) return decodeURIComponent(release[1]);
     const code = path.match(/^\/[^/]+\/[^/]+\/(?:tree|blob)\/(.+)/);
     if (!code) return;
-    const data = document.querySelector('script[data-target="react-app.embeddedData"]');
-    if (!data) return;
+    const picker = document.getElementById("ref-picker-repos-header-ref-selector");
+    const tag = picker?.getAttribute("aria-label")?.match(/^(.+) tag$/)?.[1];
+    const tail = decodeURIComponent(code[1]);
+    if (tag && (tail === tag || tail.startsWith(tag + "/"))) return tag.replace(/^refs\/tags\//, "");
+    if (tag && (tail === "refs/tags/" + tag || tail.startsWith("refs/tags/" + tag + "/"))) return tag;
+  }
+
+  async function deviceArchitecture() {
     try {
-      const { payload } = JSON.parse(data.textContent);
-      const ref = (payload?.codeViewTreeRoute || payload?.codeViewBlobLayoutRoute)?.refInfo;
-      const tail = decodeURIComponent(code[1]);
-      if (ref?.refType === "tag" && (tail === ref.name || tail.startsWith(ref.name + "/"))) return ref.name;
-    } catch { /* Repository pages can use other layouts. */ }
+      const info = await navigator.userAgentData?.getHighEntropyValues(["architecture", "bitness", "wow64"]);
+      if (!info || info.wow64 || !["32", "64"].includes(info.bitness)) return "";
+      if (info.architecture === "x86") return info.bitness === "64" ? "x64" : "x86";
+      if (info.architecture === "arm") return info.bitness === "64" ? "arm64" : "arm";
+    } catch { /* Architecture hints are optional. */ }
+    return "";
   }
 
   function safeUrl(value) {
@@ -62,10 +69,23 @@
     return link;
   }
 
+  function alternateLinks(repository, tag, { source, official, more }) {
+    const base = `/${repository.owner}/${repository.repo}`;
+    const links = [];
+    if (official) links.push({ href: official.href, label: "Official downloads" });
+    if (source) {
+      const ref = tag ? "refs/tags/" + tag.split("/").map(encodeURIComponent).join("/") : "HEAD";
+      links.push({ href: `${base}/archive/${ref}.zip`, label: "Source code (ZIP)", download: true });
+    }
+    if (more) links.push({ href: `${base}/releases`, label: "All releases on GitHub" });
+    return links;
+  }
+
   async function saveScript(choice, dialog, status) {
     if (dialog.hasAttribute("aria-busy")) return;
     dialog.setAttribute("aria-busy", "true");
     const path = location.pathname;
+    status.hidden = false;
     status.textContent = "Preparing download…";
     try {
       const response = await fetch(choice.url.href, { credentials: "omit", signal: AbortSignal.timeout(20000) });
@@ -82,7 +102,7 @@
     }
   }
 
-  function showPanel(message, groups = [], official = null, releases = null) {
+  function showPanel(message, groups, alternatives) {
     closePanel();
     const dialog = document.createElement("section");
     dialog.id = panelId;
@@ -105,7 +125,8 @@
     header.append(title, close);
     const status = document.createElement("p");
     status.setAttribute("role", "status");
-    status.textContent = message;
+    status.hidden = !message;
+    status.textContent = message || "";
     dialog.append(header, status);
 
     for (const group of groups) {
@@ -148,12 +169,14 @@
       }
       dialog.append(details);
     }
-    for (const url of [official, releases].filter(Boolean)) {
-      const link = document.createElement("a");
-      link.href = url.href;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      link.textContent = url === releases ? "Browse all releases on GitHub" : `Official downloads on ${url.hostname}`;
+    for (const { href, label, download } of alternatives) {
+      const link = download ? downloadLink(href, "") : document.createElement("a");
+      if (!download) {
+        link.href = href;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+      }
+      link.textContent = label;
       dialog.append(link);
     }
     document.body.append(dialog);
@@ -171,16 +194,16 @@
     const current = () => revision === request && path === location.pathname && button;
     button.setAttribute("aria-busy", "true");
     button.textContent = "Checking…";
+    let tag;
     try {
-      const tag = visibleTag(path);
+      tag = visibleTag(path);
+      const arch = await deviceArchitecture();
+      if (!current()) return;
       const result = await chrome.runtime.sendMessage({
-        type: "quick-download", ...repository, tag, os: navigator.userAgentData?.platform || navigator.platform
+        type: "quick-download", ...repository, tag, arch, os: navigator.userAgentData?.platform || navigator.platform
       });
       if (!current()) return;
-      if (!result || result.error) {
-        showPanel(result?.error || "GitHub could not be reached. Try again.");
-        return;
-      }
+      if (!result || result.error) throw new Error();
       const groups = [];
       for (const group of result.groups) {
         const choices = [];
@@ -192,23 +215,18 @@
         const allFiles = group.moreFiles ? `/${repository.owner}/${repository.repo}/releases/tag/${encodeURIComponent(group.tag)}` : null;
         if (choices.length) groups.push({ ...group, choices, allFiles });
       }
-      const only = groups[0]?.choices[0];
-      if (result.direct && groups.length === 1 && groups[0].choices.length === 1 && only.kind === "release") {
-        downloadLink(only.url.href, only.name).click();
+      const direct = groups[0]?.choices.find(choice => choice.kind === "release" && choice.url.href === result.direct);
+      if (direct) {
+        downloadLink(direct.url.href, direct.name).click();
         return;
       }
       const official = safeUrl(result.official?.url);
-      const releases = result.more ? new URL(`/${repository.owner}/${repository.repo}/releases`, location.origin) : null;
-      let prompt = "Choose a file to download.";
-      if (!groups.length) {
-        if (official) prompt = "The project provides an official download page.";
-        else if (releases) prompt = "Check the remaining releases for downloadable files.";
-        else prompt = `No downloadable product or official download page was found${tag ? " for " + tag : ""}.`;
-      }
-      if (result.notice) prompt = groups.length || official ? prompt + " " + result.notice : result.notice;
-      showPanel(prompt, groups, official, releases);
+      const source = result.source || (!groups.length && !official);
+      const alternatives = alternateLinks(repository, result.sourceTag, { source, official, more: result.more || !groups.length });
+      showPanel(result.notice, groups, alternatives);
     } catch {
-      if (current()) showPanel("Quick Download could not complete the request. Refresh the page and try again.");
+      if (current()) showPanel("Could not check releases. Try again.", [],
+        alternateLinks(repository, tag, { source: true, more: true }));
     } finally {
       if (current()) {
         button.removeAttribute("aria-busy");
