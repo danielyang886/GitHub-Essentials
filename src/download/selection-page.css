@@ -1,0 +1,63 @@
+.ghe-selection-control {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  margin-inline-start: 6px;
+}
+
+#ghe-selected-download,
+.ghe-selection-notice button {
+  color: var(--fgColor-default, #1f2328);
+  background: var(--button-default-bgColor-rest, #f6f8fa);
+  border: 1px solid var(--borderColor-default, #d1d9e0);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+#ghe-selected-download {
+  min-height: 26px;
+  padding: 2px 8px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+#ghe-selected-download:hover,
+.ghe-selection-notice button:hover {
+  background: var(--button-default-bgColor-hover, #eff2f5);
+}
+
+#ghe-selected-download[aria-busy="true"] { cursor: progress; }
+
+.ghe-selection-notice:not([hidden]) {
+  position: fixed;
+  inset-inline-end: 12px;
+  bottom: 16px;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--borderColor-default, #d1d9e0);
+  border-radius: 8px;
+  color: var(--fgColor-default, #1f2328);
+  background: var(--overlay-bgColor, var(--bgColor-default, #fff));
+  box-shadow: var(--shadow-floating-medium, 0 8px 24px #1f232828);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.ghe-selection-notice button {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1;
+}

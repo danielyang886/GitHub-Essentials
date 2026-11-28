@@ -1,15 +1,15 @@
 {
   "manifest_version": 3,
   "name": "GitHub Essentials",
-  "description": "Find ready-to-use downloads on GitHub repository pages.",
-  "version": "0.1.0",
+  "description": "Find compatible releases and download individual files or folders from public GitHub repositories.",
+  "version": "0.2.0",
   "host_permissions": ["https://api.github.com/*"],
   "background": { "service_worker": "download/background.js" },
   "content_scripts": [
     {
       "matches": ["https://github.com/*"],
-      "js": ["download/page.js"],
-      "css": ["download/page.css"],
+      "js": ["download/page.js", "download/zip.js", "download/selection.js", "download/selection-page.js"],
+      "css": ["download/page.css", "download/selection-page.css"],
       "run_at": "document_idle"
     }
   ]

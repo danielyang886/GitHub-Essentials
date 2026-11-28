@@ -1,4 +1,4 @@
-importScripts("match.js");
+importScripts("match.js", "selection-tree.js");
 
 // Only the repository shown in the sending tab can be queried.
 function isRepositoryRequest(message, sender) {
@@ -124,7 +124,8 @@ async function findDownloads({ owner, repo, tag, platform }) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (message?.type !== "quick-download" || !isRepositoryRequest(message, sender)) return false;
-  findDownloads(message).then(reply, error => reply({ error: error.message }));
+  if (!["quick-download", "selected-download"].includes(message?.type) || !isRepositoryRequest(message, sender)) return false;
+  const request = message.type === "quick-download" ? findDownloads(message) : selectedFiles(message);
+  request.then(reply, error => reply({ error: error.message }));
   return true;
 });
