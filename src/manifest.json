@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "GitHub Essentials",
-  "description": "Find compatible releases and download individual files or folders from public GitHub repositories.",
-  "version": "0.2.0",
+  "description": "Browse release downloads and save files or folders directly from public GitHub repository listings.",
+  "version": "0.3.0",
   "host_permissions": ["https://api.github.com/*"],
   "background": { "service_worker": "download/background.js" },
   "content_scripts": [

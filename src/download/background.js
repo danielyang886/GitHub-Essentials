@@ -36,91 +36,76 @@ async function readApi(path, signal, optional = false) {
   return response.json();
 }
 
-function releaseChoices(release, owner, repo, platform) {
-  // Construct the canonical link from the API's release and file names.
-  const base = "https://github.com/" + owner + "/" + repo + "/releases/download/" +
-    encodeURIComponent(release.tag_name) + "/";
-  const selected = GHEMatch.select(release.assets, platform);
-  return {
-    choices: selected.choices.map(({name}) => ({ name, url: base + encodeURIComponent(name) })),
-    direct: selected.direct && !release.prerelease,
-    tag: release.tag_name + (release.prerelease ? " (pre-release)" : "")
-  };
-}
-
-function externalUrl(value) {
-  try {
-    const url = new URL(value);
-    if (url.protocol === "https:" && !url.username && !url.password &&
-        url.hostname !== "github.com" && !url.hostname.endsWith(".github.com")) return url;
-  } catch { /* The repository homepage is optional and may be free-form text. */ }
-  return null;
-}
-
-function officialDownload(homepage, notes, specificTag) {
-  const site = externalUrl(homepage);
-  if (!site) return null;
-  // A release can point to an official download on the project's declared website.
-  for (const link of (notes || "").matchAll(/\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/gi)) {
-    if (!/\bdownload\b|下载/i.test(link[1])) continue;
-    const url = externalUrl(link[2]);
-    if (url?.origin === site.origin) return { name: "Project download page", url: url.href };
-  }
-  if (!specificTag && /(?:^|\/)downloads?(?:\/|$)/i.test(site.pathname)) {
-    return { name: "Project download page", url: site.href };
-  }
-  return null;
-}
-
-function rootScripts(files, project, refPath, platform) {
-  const scripts = files.filter(file => {
-    if (file.type !== "file" || !file.download_url || !file.size || file.size > 1024 * 1024) return false;
-    const name = file.name.toLowerCase();
-    const stem = name.replace(/\.(?:sh|ps1|bat|cmd|py|pl|rb)$/, "");
-    // A project-named script or installable userscript is a plausible deliverable.
-    return name.endsWith(".user.js") || (stem !== name && stem === project.name.toLowerCase());
-  });
-  const selected = GHEMatch.select(scripts, platform);
-  return selected.choices.map(({name}) => ({
-    name, url: "https://github.com/" + project.full_name + "/raw/" + refPath + "/" +
-      encodeURIComponent(name) + "?download=1"
-  }));
-}
-
-async function findDownloads({ owner, repo, tag, platform }) {
-  const path = owner + "/" + repo;
-  const signal = AbortSignal.timeout(20000);
-  const read = (suffix, optional) => readApi(path + suffix, signal, optional);
-  let release = await read(tag ? "/releases/tags/" + encodeURIComponent(tag) : "/releases/latest", true);
-  // Repositories with only pre-releases still have useful files. Ask before downloading one.
-  if (!release && !tag) {
-    const recent = await read("/releases?per_page=1");
-    release = recent.find(item => !item.draft);
-  }
-  const result = release ? releaseChoices(release, owner, repo, platform) : { choices: [], direct: false, tag };
-  if (result.choices.length) return result;
-
-  const project = await read("");
-  const ref = release?.tag_name || tag || project.default_branch;
-  const files = await read("/contents?ref=" + encodeURIComponent(ref), true);
-  if (tag && !release && !files) throw new Error("This tag is unavailable through GitHub’s public API.");
-  if (Array.isArray(files)) {
-    const refPath = (release || tag ? "refs/tags/" : "refs/heads/") + ref.split("/").map(encodeURIComponent).join("/");
-    result.choices = rootScripts(files, project, refPath, platform);
-    if (result.choices.length) result.tag ||= ref;
-  }
-  result.official = officialDownload(project.homepage, release?.body, tag);
-  // Check recent stable alternatives only when the current release offers no route.
-  // Always let the user see the older tag before choosing its file.
-  if (release && !tag && !result.choices.length && !result.official && !release.prerelease) {
-    const recent = await read("/releases?per_page=10");
-    for (const alternative of recent) {
-      if (alternative.tag_name === release.tag_name || alternative.draft || alternative.prerelease) continue;
-      const older = releaseChoices(alternative, owner, repo, platform);
-      if (older.choices.length) return { ...older, direct: false };
+function officialDownload(homepage, releases) {
+  // A download link in the maintainer's notes must belong to their declared site.
+  let site;
+  try { site = new URL(homepage); } catch { return null; }
+  if (site.protocol !== "https:" || site.username || site.password || site.port ||
+      /(^|\.)github\.com$/i.test(site.hostname)) return null;
+  for (const release of releases) {
+    for (const link of (release.body || "").matchAll(/\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/gi)) {
+      if (!/\bdownloads?\b|下载/i.test(link[1])) continue;
+      try {
+        const url = new URL(link[2]);
+        if (url.origin === site.origin && !url.username && !url.password) return { url: url.href };
+      } catch { /* Ignore malformed links in release notes. */ }
     }
   }
-  return result;
+  return /(?:^|\/)downloads?(?:\/|\.html?$|$)/i.test(site.pathname) ? { url: site.href } : null;
+}
+
+function rootScripts(files, project, ref, isTag) {
+  const base = "https://github.com/" + project.full_name + "/raw/refs/" + (isTag ? "tags/" : "heads/") +
+    ref.split("/").map(encodeURIComponent).join("/") + "/";
+  return files.filter(file => {
+    if (file.type !== "file" || !file.download_url || !file.size || file.size > 1024 * 1024) return false;
+    const name = file.name.toLowerCase();
+    const script = name.match(/^(.+)\.(?:sh|ps1|bat|cmd|py|js|mjs|pl|rb|lua)$/);
+    return name.endsWith(".user.js") || (script && (script[1] === project.name.toLowerCase() || script[1] === "install"));
+  }).map(({ name }) => ({ name, url: base + encodeURIComponent(name) + "?download=1" }));
+}
+
+async function findDownloads({ owner, repo, tag, os }) {
+  const path = owner + "/" + repo;
+  const signal = AbortSignal.timeout(20000);
+  const platform = deviceOS(os);
+  let notice;
+  async function read(suffix, optional) {
+    try { return await readApi(path + suffix, signal, optional); }
+    catch (error) { notice ||= error.message; return null; }
+  }
+
+  // GitHub's Latest designation can refer to a release outside the recent page.
+  const [latest, page] = await Promise.all([read("/releases/latest", true),
+    tag ? read("/releases/tags/" + encodeURIComponent(tag), true) : read("/releases?per_page=4")]);
+  const recent = tag ? [page || (latest?.tag_name === tag && latest)] : [latest, ...(page || []).slice(0, 3)];
+  const releases = recent.filter((r, i) => r && !r.draft && recent.findIndex(item => item?.id === r.id) === i);
+  const groups = releases.map(r => releaseGroup(r, path, latest?.tag_name, platform))
+    .filter(group => group.choices.length);
+  const primary = releases[0];
+  let official = null;
+  if (!primary || groups[0]?.tag !== primary.tag_name) {
+    const project = await read("");
+    if (project) {
+      official = officialDownload(project.homepage, releases);
+      const ref = tag || primary?.tag_name || project.default_branch;
+      const files = await read("/contents?ref=" + encodeURIComponent(ref), true);
+      if (tag && !primary && !files) notice ||= "This tag is unavailable through GitHub’s public API.";
+      if (Array.isArray(files)) {
+        const choices = rootScripts(files, project, ref, Boolean(tag || primary));
+        if (choices.length) groups.unshift({ tag: ref, latest: ref === latest?.tag_name,
+          prerelease: Boolean(primary?.prerelease), choices });
+      }
+    }
+  }
+
+  const more = tag ? !groups.length && Boolean(latest && latest.tag_name !== tag) : page?.length > 3;
+  if (!groups.length && !official && !more && notice) throw new Error(notice);
+  const only = groups.length === 1 && groups[0].choices.length === 1 && groups[0].choices[0];
+  const direct = Boolean(only && releases.length === 1 && !more && !notice && !official &&
+    !groups[0].prerelease && only.platform && only.platform === platform &&
+    /\.(?:exe|msi|msix|dmg|deb|rpm|appimage|apk|zip|7z|tgz|tar\.(?:gz|xz|zst))$/i.test(only.name));
+  return { groups, direct, official, more, notice };
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {

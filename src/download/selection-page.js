@@ -1,190 +1,180 @@
 (() => {
   "use strict";
 
-  let mount, button, notice, status, job;
-  let pagePath = location.pathname;
-  let dataScript, scheduled = false;
+  const cellSelector = ".react-directory-row .react-directory-filename-cell";
+  const dataSelector = 'react-app[app-name="code-view"] script[data-target="react-app.embeddedData"]';
   const oldScripts = new WeakSet();
-
-  function pageSelection() {
-    const match = location.pathname.match(/^\/([^/]+)\/([^/]+)\/(blob|tree)\/(.+?)\/?$/);
-    if (!match) return null;
-    const [, owner, repo, view, tail] = match;
-    const app = document.querySelector('react-app[app-name="code-view"]');
-    const crumbs = app?.querySelector('nav[id^="repos-header-breadcrumb"]');
-    const header = crumbs?.parentElement;
-    const heading = header?.querySelector('[data-testid="breadcrumbs-filename"] h1');
-    const root = crumbs?.querySelector('a[data-testid="breadcrumbs-repo-link"]');
-    if (!heading || !root || root.origin !== location.origin) return null;
-
-    // GitHub's repository breadcrumb contains the entire ref, including any slashes.
-    const prefix = `/${owner}/${repo}/tree/`;
-    if (!root.pathname.toLowerCase().startsWith(prefix.toLowerCase())) return null;
-    try {
-      const ref = decodeURIComponent(root.pathname.slice(prefix.length));
-      const target = decodeURIComponent(tail);
-      let urlRef = ref;
-      if (!target.startsWith(ref + "/") && /^[0-9a-f]{40}$/i.test(ref)) {
-        // GitHub expands HEAD and abbreviated commit IDs in the breadcrumb.
-        const first = target.split("/", 1)[0];
-        if (first === "HEAD" || (/^[0-9a-f]{4,39}$/i.test(first) && ref.startsWith(first.toLowerCase()))) urlRef = first;
-      }
-      if (!urlRef || !target.startsWith(urlRef + "/")) return null;
-      const path = target.slice(urlRef.length + 1);
-      if (!path || path.split("/").at(-1) !== heading.textContent) return null;
-      return { owner, repo, ref, path, kind: view === "blob" ? "file" : "folder", header, app };
-    } catch {
-      return null;
-    }
-  }
-
-  function snapshotFrom(script, selection) {
-    if (!script) return null;
-    let payload;
-    try {
-      payload = JSON.parse(script.textContent).payload;
-    } catch { return null; }
-    const repository = payload?.codeViewLayoutRoute?.repo;
-    const file = payload?.codeViewBlobLayoutRoute;
-    const route = file || payload?.codeViewTreeRoute || payload?.codeViewRepoRoute;
-    const ref = route?.refInfo;
-    if (repository?.ownerLogin?.toLowerCase() === selection.owner.toLowerCase() &&
-        repository?.name?.toLowerCase() === selection.repo.toLowerCase() &&
-        ref?.name === selection.ref && /^[0-9a-f]{40}$/i.test(ref.currentOid)) {
-      return { commit: ref.currentOid, path: route.path, kind: file ? "file" : "folder" };
-    }
-    return null;
-  }
-
-  async function readCommit(selection, signal) {
-    const embedded = selection.app.querySelector('script[data-target="react-app.embeddedData"]');
-    const initial = snapshotFrom(embedded, selection);
-    const matches = snapshot => snapshot?.path === selection.path && snapshot.kind === selection.kind;
-    if (!oldScripts.has(embedded) && matches(initial)) return initial.commit;
-    if (/^[0-9a-f]{40}$/i.test(selection.ref)) return selection.ref;
-
-    const confirmVersion = "Could not confirm this version. Press Y on GitHub to pin the displayed commit, or refresh the page, then try again.";
-    if (!initial) throw new Error(confirmVersion);
-
-    // After in-page navigation the original and current routes must agree on the ref's commit.
-    // Otherwise a push between displaying the item and clicking could change the download.
-    const response = await fetch(location.pathname, {
-      credentials: "omit", redirect: "error", headers: { Accept: "text/html" },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(20000)])
-    });
-    if ([401, 403, 404].includes(response.status)) {
-      throw new Error("This version is unavailable through public access to GitHub.");
-    }
-    if (!response.ok) throw new Error("GitHub could not confirm the version (HTTP " + response.status + "). Try again later.");
-    if (response.headers.get("Content-Type")?.includes("text/html")) {
-      const doc = new DOMParser().parseFromString(await response.text(), "text/html");
-      const data = doc.querySelector('react-app[app-name="code-view"] script[data-target="react-app.embeddedData"]');
-      const current = snapshotFrom(data, selection);
-      if (matches(current) && current.commit === initial.commit) return current.commit;
-    }
-    throw new Error(confirmVersion);
-  }
+  let embedded, snapshot;
+  let page = location.pathname;
+  let job, notice, returnFocus;
 
   function setStatus(message) {
-    status.textContent = message;
-    notice.hidden = !message;
-  }
-
-  async function start() {
-    const selection = pageSelection();
-    if (!selection || pagePath !== location.pathname) return;
-    if (job) return;
-    const controller = new AbortController();
-    const { owner, repo, path, kind } = selection;
-    const current = () => job === controller && !controller.signal.aborted && pagePath === location.pathname;
-    job = controller;
-    button.setAttribute("aria-busy", "true");
-    setStatus("Preparing download…");
-    try {
-      const commit = await readCommit(selection, controller.signal);
-      if (!current()) return;
-      await GHESelection.download({ owner, repo, commit, path, kind }, controller.signal, message => {
-        if (current()) setStatus(message);
-      });
-      if (current()) setStatus("Download started.");
-    } catch (error) {
-      if (current()) setStatus(error.message || "The download could not be prepared. Try again.");
-    } finally {
-      if (job === controller) {
-        job = null;
-        button.removeAttribute("aria-busy");
-      }
-    }
-  }
-
-  function unmount() {
-    job?.abort();
-    job = null;
-    mount?.remove();
-    mount = button = notice = status = null;
-  }
-
-  function clearPreviousPage() {
-    if (location.pathname !== pagePath) {
-      if (dataScript) oldScripts.add(dataScript);
-      pagePath = location.pathname;
-      unmount();
-    }
-  }
-
-  function sync() {
-    scheduled = false;
-    clearPreviousPage();
-    const selection = pageSelection();
-    if (!selection) {
-      if (mount?.isConnected) mount.remove();
-      return;
-    }
-    dataScript = selection.app.querySelector('script[data-target="react-app.embeddedData"]');
-    if (!mount) {
-      mount = document.createElement("span");
-      mount.className = "ghe-selection-control";
-      mount.dataset.turboTemporary = "";
-      button = document.createElement("button");
-      button.type = "button";
-      button.id = "ghe-selected-download";
-      button.textContent = selection.kind === "file" ? "Download file" : "Download folder";
-      button.addEventListener("click", start);
-      notice = document.createElement("span");
+    if (!notice) {
+      notice = document.createElement("div");
       notice.className = "ghe-selection-notice";
-      notice.hidden = true;
-      status = document.createElement("span");
+      notice.dataset.turboTemporary = "";
+      const status = document.createElement("span");
       status.setAttribute("role", "status");
       const dismiss = document.createElement("button");
       dismiss.type = "button";
+      dismiss.className = "ghe-button";
       dismiss.textContent = "×";
       dismiss.setAttribute("aria-label", "Dismiss download message");
-      dismiss.addEventListener("click", () => {
-        setStatus("");
-        button.focus({ preventScroll: true });
-      });
+      dismiss.onclick = () => { notice.remove(); returnFocus?.focus({ preventScroll: true }); };
       notice.append(status, dismiss);
-      mount.append(button, notice);
     }
-    if (mount.parentElement !== selection.header) selection.header.append(mount);
+    if (!notice.isConnected) document.body.append(notice);
+    notice.firstElementChild.textContent = message;
   }
 
-  function schedule() {
-    if (scheduled || (mount?.isConnected && pagePath === location.pathname)) return;
-    scheduled = true;
-    requestAnimationFrame(sync);
+  function resetPage() {
+    if (embedded) oldScripts.add(embedded);
+    job?.abort();
+    notice?.remove();
+    job = returnFocus = null;
+    page = location.pathname;
+    snapshot = null;
   }
 
-  function onNavigation() {
-    clearPreviousPage();
-    schedule();
+  function rowTarget(link) {
+    if (!link || link.origin !== location.origin) return null;
+    const row = link.pathname.match(/^\/([^/]+)\/([^/]+)\/(tree|blob)\/(.+)$/);
+    const listing = location.pathname.match(/^\/([^/]+)\/([^/]+)(?:\/tree\/(.+?))?\/?$/);
+    if (!row || !listing || row[1].toLowerCase() !== listing[1].toLowerCase() ||
+        row[2].toLowerCase() !== listing[2].toLowerCase()) return null;
+    return { owner: row[1], repo: row[2], kind: row[3] === "tree" ? "folder" : "file",
+      tail: decodeURIComponent(row[4]), directory: decodeURIComponent(listing[3] || "") };
   }
 
-  window.navigation?.addEventListener("currententrychange", onNavigation);
-  window.addEventListener("popstate", onNavigation);
-  window.addEventListener("pagehide", unmount);
-  window.addEventListener("pageshow", schedule);
-  document.addEventListener("turbo:before-cache", unmount);
-  new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
-  sync();
+  async function loadRoute(script) {
+    const originalPath = script?.closest("react-app")?.getAttribute("initial-path")?.split("?")[0];
+    let payload;
+    if (script && !oldScripts.has(script) && originalPath === location.pathname) {
+      payload = JSON.parse(script.textContent).payload;
+    } else {
+      // React keeps the initial script. Capture the cached navigation response as the
+      // new listing mounts, before a later visit can update the same branch's cache.
+      const response = await fetch(location.pathname + location.search, {
+        cache: "only-if-cached", mode: "same-origin", credentials: "omit", redirect: "error",
+        headers: {
+          Accept: "application/json", "X-Requested-With": "XMLHttpRequest",
+          "X-GitHub-Client-Version": document.querySelector('meta[name="release"]')?.content || ""
+        }
+      });
+      if (!response.ok || !response.headers.get("Content-Type")?.includes("json")) return null;
+      payload = (await response.json()).payload;
+    }
+    const route = payload?.codeViewTreeRoute || payload?.codeViewRepoRoute;
+    if (!/^[a-f0-9]{40}$/i.test(route?.refInfo?.currentOid) || !Array.isArray(route.tree?.items)) return null;
+    return { ref: route.refInfo, folder: route.path === "/" ? "" : route.path,
+      paths: new Set(route.tree.items.map(item => item.path)) };
+  }
+
+  function captureRoute() {
+    const script = document.querySelector(dataSelector);
+    if (!snapshot || embedded !== script) {
+      embedded = script;
+      snapshot = loadRoute(script).catch(() => null);
+    }
+  }
+
+  async function displayedItem({ owner, repo, kind, tail, directory }) {
+    const pinned = directory.split("/", 1)[0];
+    if (/^[a-f0-9]{40}$/i.test(pinned) && tail.startsWith(directory + "/")) {
+      return { owner, repo, kind, commit: pinned, path: tail.slice(pinned.length + 1) };
+    }
+    const route = await snapshot;
+    if (route && tail.startsWith(route.ref.name + "/")) {
+      const { ref, folder, paths } = route;
+      const path = tail.slice(ref.name.length + 1);
+      const shownRef = folder ? directory.slice(0, -(folder.length + 1)) : directory;
+      const matchesRef = shownRef === ref.name || shownRef === "HEAD" || (!directory && !folder) ||
+        (/^[a-f0-9]{4,39}$/i.test(shownRef) && ref.currentOid.startsWith(shownRef));
+      if (matchesRef && (!folder || directory.endsWith("/" + folder)) && paths.has(path)) {
+        return { owner, repo, kind, path, commit: ref.currentOid };
+      }
+    }
+    throw new Error("Could not confirm the displayed commit. Refresh this directory or press Y to pin its version, then try again.");
+  }
+
+  async function start(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    const button = event.currentTarget;
+    const target = rowTarget(button.parentElement.querySelector("a[href]"));
+    if (!target || button.hasAttribute("aria-busy")) return;
+    if (page !== location.pathname) resetPage();
+    if (job) {
+      setStatus("A download is in progress. Wait for it to finish, then select the next item.");
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    job = controller;
+    returnFocus = button;
+    button.setAttribute("aria-busy", "true");
+    setStatus("Preparing download…");
+    try {
+      const item = await displayedItem(target);
+      signal.throwIfAborted();
+      await GHESelection.download(item, signal, message => { if (!signal.aborted) setStatus(message); });
+      if (!signal.aborted) setStatus("Download started.");
+    } catch (error) {
+      if (!signal.aborted) setStatus(error.message || "Could not prepare this download. Try again.");
+    } finally {
+      button.removeAttribute("aria-busy");
+      if (job === controller) job = null;
+    }
+  }
+
+  function syncCell(cell) {
+    const link = cell.querySelector("a[href]");
+    let button = cell.querySelector(".ghe-row-download");
+    const target = rowTarget(link);
+    if (!target) {
+      button?.remove();
+      return;
+    }
+    if (!button) {
+      button = document.createElement("button");
+      button.type = "button";
+      button.className = "ghe-button ghe-row-download";
+      button.dataset.turboTemporary = "";
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 16 16");
+      svg.setAttribute("aria-hidden", "true");
+      const path = document.createElementNS(svg.namespaceURI, "path");
+      path.setAttribute("d", "M8 2v8m-3-3 3 3 3-3M2.5 10v3.5h11V10");
+      svg.append(path);
+      button.append(svg);
+      button.addEventListener("click", start);
+      cell.append(button);
+    }
+    const label = "Download " + target.kind + ": " + link.textContent.trim();
+    button.title = label;
+    button.setAttribute("aria-label", label);
+  }
+
+  // GitHub renders distinct name cells for narrow and wide screens and may replace either.
+  new MutationObserver(changes => {
+    if (page !== location.pathname) resetPage();
+    const cells = new Set();
+    for (const change of changes) {
+      const containing = change.target.closest?.(cellSelector);
+      if (containing) cells.add(containing);
+      else for (const node of change.addedNodes) {
+        if (node.nodeType !== Node.ELEMENT_NODE) continue;
+        if (node.matches(cellSelector)) cells.add(node);
+        node.querySelectorAll(cellSelector).forEach(cell => cells.add(cell));
+      }
+    }
+    for (const cell of cells) if (cell.isConnected) syncCell(cell);
+    if (cells.size) captureRoute();
+  }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["href"] });
+  window.navigation?.addEventListener("currententrychange", () => { if (page !== location.pathname) resetPage(); });
+  window.addEventListener("popstate", () => { if (page !== location.pathname) resetPage(); });
+  window.addEventListener("pagehide", () => { job?.abort(); notice?.remove(); });
+  const initialCells = document.querySelectorAll(cellSelector);
+  if (initialCells.length) captureRoute();
+  initialCells.forEach(syncCell);
 })();

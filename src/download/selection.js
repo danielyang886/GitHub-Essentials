@@ -108,5 +108,5 @@ const GHESelection = (() => {
     }
   }
 
-  return { download };
+  return { download, save };
 })();

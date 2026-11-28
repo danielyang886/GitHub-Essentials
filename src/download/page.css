@@ -1,40 +1,51 @@
+:root {
+  /* GitHub sets color-scheme to the theme the user chose for this page. */
+  --ghe-accent: light-dark(#b6e3ff, #79c0ff);
+  --ghe-accent-hover: light-dark(#9bd5ff, #a5d6ff);
+  --ghe-accent-ink: #092c47;
+  --ghe-accent-border: light-dark(#5181a2, #589ccb);
+  --ghe-link: light-dark(#075985, #a5d6ff);
+  --ghe-surface: var(--overlay-bgColor, Canvas);
+  --ghe-text: var(--fgColor-default, CanvasText);
+}
+
+.ghe-button {
+  font: inherit;
+  color: var(--ghe-accent-ink);
+  background: var(--ghe-accent);
+  border: 1px solid var(--ghe-accent-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.ghe-button:hover { background: var(--ghe-accent-hover); }
+.ghe-button[aria-busy="true"] { cursor: progress; }
+.ghe-button:focus-visible,
+#ghe-download-panel :is(a, summary):focus-visible {
+  outline: 2px solid var(--ghe-link);
+  outline-offset: 2px;
+}
+
 .ghe-download-row {
   display: flex;
   justify-content: flex-end;
   margin: 8px 16px;
 }
 
-#ghe-quick-download,
-#ghe-download-panel button {
-  font: inherit;
-  color: var(--fgColor-default, #1f2328);
-  background: var(--button-default-bgColor-rest, #f6f8fa);
-  border: 1px solid var(--borderColor-default, #d1d9e0);
-  border-radius: 6px;
-  cursor: pointer;
-}
-
 #ghe-quick-download {
   min-height: 28px;
-  padding: 2px 10px;
+  padding: 2px 12px;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
 }
-
-#ghe-quick-download:hover,
-#ghe-download-panel button:hover {
-  background: var(--button-default-bgColor-hover, #eff2f5);
-}
-
-#ghe-quick-download[aria-busy="true"] { cursor: progress; }
 
 #ghe-download-panel {
   position: fixed;
   z-index: 1000;
   top: 72px;
-  right: 12px;
-  width: min(352px, calc(100vw - 24px));
+  inset-inline-end: 12px;
+  width: min(384px, calc(100vw - 24px));
   max-height: calc(100vh - 88px);
   overflow: auto;
   overscroll-behavior: contain;
@@ -42,9 +53,9 @@
   padding: 16px;
   font-size: 14px;
   line-height: 1.5;
-  color: var(--fgColor-default, #1f2328);
-  background: var(--overlay-bgColor, var(--bgColor-default, #fff));
-  border: 1px solid var(--borderColor-default, #d1d9e0);
+  color: var(--ghe-text);
+  background: var(--ghe-surface);
+  border: 1px solid var(--ghe-accent-border);
   border-radius: 10px;
   box-shadow: var(--shadow-floating-medium, 0 8px 24px #1f232828);
   overflow-wrap: anywhere;
@@ -59,7 +70,18 @@
 
 #ghe-download-panel h2 { margin: 0; font-size: 16px; }
 #ghe-download-panel button { width: 28px; height: 28px; line-height: 1; font-size: 18px; }
-#ghe-download-panel p { margin: 8px 0 0; color: var(--fgColor-muted, #59636e); }
-#ghe-download-panel ul { list-style: none; padding: 0; margin: 10px 0 0; }
-#ghe-download-panel li + li { border-top: 1px solid var(--borderColor-muted, #d1d9e0); }
-#ghe-download-panel a { display: block; padding: 6px 0; color: var(--fgColor-accent, #0969da); }
+#ghe-download-panel p { margin: 8px 0; }
+#ghe-download-panel details { border-top: 1px solid var(--borderColor-muted); }
+#ghe-download-panel summary { padding: 8px 0; font-weight: 600; color: var(--ghe-link); cursor: pointer; }
+#ghe-download-panel .ghe-latest {
+  margin-inline-start: 6px;
+  padding: 1px 6px;
+  border-radius: 12px;
+  font-size: 12px;
+  color: var(--ghe-accent-ink);
+  background: var(--ghe-accent);
+}
+#ghe-download-panel ul { list-style: none; padding: 0; margin: 0; }
+#ghe-download-panel li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+#ghe-download-panel a { display: block; padding: 5px 0; color: var(--ghe-link); }
+#ghe-download-panel .ghe-platform { flex: none; font-size: 12px; color: var(--fgColor-muted, var(--ghe-text)); }

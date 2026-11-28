@@ -1,37 +1,29 @@
-.ghe-selection-control {
-  display: inline-flex;
-  flex: 0 0 auto;
+.react-directory-filename-cell:has(> .ghe-row-download) {
+  display: flex;
   align-items: center;
-  margin-inline-start: 6px;
+  column-gap: 4px;
 }
 
-#ghe-selected-download,
-.ghe-selection-notice button {
-  color: var(--fgColor-default, #1f2328);
-  background: var(--button-default-bgColor-rest, #f6f8fa);
-  border: 1px solid var(--borderColor-default, #d1d9e0);
-  border-radius: 6px;
-  cursor: pointer;
+.ghe-row-download {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  padding: 0;
 }
 
-#ghe-selected-download {
-  min-height: 26px;
-  padding: 2px 8px;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.4;
-  white-space: nowrap;
+.ghe-row-download svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-#ghe-selected-download:hover,
-.ghe-selection-notice button:hover {
-  background: var(--button-default-bgColor-hover, #eff2f5);
-}
-
-#ghe-selected-download[aria-busy="true"] { cursor: progress; }
-
-.ghe-selection-notice:not([hidden]) {
+.ghe-selection-notice {
   position: fixed;
   inset-inline-end: 12px;
   bottom: 16px;
@@ -43,11 +35,10 @@
   max-width: min(360px, calc(100vw - 24px));
   box-sizing: border-box;
   padding: 10px 12px;
-  border: 1px solid var(--borderColor-default, #d1d9e0);
+  border: 1px solid var(--ghe-accent-border);
   border-radius: 8px;
-  color: var(--fgColor-default, #1f2328);
-  background: var(--overlay-bgColor, var(--bgColor-default, #fff));
-  box-shadow: var(--shadow-floating-medium, 0 8px 24px #1f232828);
+  color: var(--ghe-text);
+  background: var(--ghe-surface);
   font-size: 13px;
   line-height: 1.5;
   overflow-wrap: anywhere;

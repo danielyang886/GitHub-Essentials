@@ -30,31 +30,6 @@
     } catch { /* Repository pages can use other layouts. */ }
   }
 
-  async function getPlatform() {
-    const hints = navigator.userAgentData;
-    const source = hints?.platform || navigator.userAgent;
-    let os = "";
-    if (/iphone|ipad|ipod|ios/i.test(source) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) os = "ios";
-    else if (/android/i.test(source)) os = "android";
-    else if (/chrome\s?os|cros/i.test(source)) os = "chromeos";
-    else if (/windows/i.test(source)) os = "windows";
-    else if (/mac/i.test(source)) os = "macos";
-    else if (/linux/i.test(source)) os = "linux";
-
-    let arch = "";
-    // The reduced user-agent string can report Intel on ARM hardware.
-    try {
-      const { architecture, bitness } = await hints.getHighEntropyValues(["architecture", "bitness"]);
-      if (architecture === "arm64" || (architecture === "arm" && bitness === "64")) arch = "arm64";
-      if (architecture === "arm" && bitness === "32") arch = "arm";
-      if (architecture === "x86_64" || (architecture === "x86" && bitness === "64")) arch = "x64";
-      if (architecture === "x86" && bitness === "32") arch = "x86";
-    } catch {
-      // Browsers may withhold client hints. Leave the architecture unknown.
-    }
-    return { os, arch };
-  }
-
   function safeUrl(value) {
     try {
       const url = new URL(value);
@@ -87,14 +62,6 @@
     return link;
   }
 
-  function startDownload(href, name) {
-    const link = downloadLink(href, name);
-    link.hidden = true;
-    document.body.append(link);
-    link.click();
-    link.remove();
-  }
-
   async function saveScript(choice, dialog, status) {
     if (dialog.hasAttribute("aria-busy")) return;
     dialog.setAttribute("aria-busy", "true");
@@ -106,9 +73,7 @@
       if (!response.ok || !["github.com", "raw.githubusercontent.com"].includes(finalUrl?.hostname)) throw new Error();
       const blob = await response.blob();
       if (panel !== dialog || location.pathname !== path) return;
-      const objectUrl = URL.createObjectURL(blob);
-      startDownload(objectUrl, choice.name);
-      setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+      GHESelection.save(blob, choice.name);
       closePanel(true);
     } catch {
       status.textContent = "The file could not be downloaded. Select it to try again.";
@@ -117,7 +82,7 @@
     }
   }
 
-  function showPanel(message, choices = [], official = null) {
+  function showPanel(message, groups = [], official = null, releases = null) {
     closePanel();
     const dialog = document.createElement("section");
     dialog.id = panelId;
@@ -133,6 +98,7 @@
     title.textContent = "Quick Download";
     const close = document.createElement("button");
     close.type = "button";
+    close.className = "ghe-button";
     close.textContent = "×";
     close.setAttribute("aria-label", "Close Quick Download");
     close.addEventListener("click", () => closePanel(true));
@@ -142,9 +108,19 @@
     status.textContent = message;
     dialog.append(header, status);
 
-    if (choices.length) {
+    for (const group of groups) {
+      const details = document.createElement("details");
+      details.open = group === groups[0];
+      const summary = document.createElement("summary");
+      summary.textContent = group.tag + (group.prerelease ? " (pre-release)" : "");
+      if (group.latest) {
+        const latest = document.createElement("span");
+        latest.className = "ghe-latest";
+        latest.textContent = "Latest";
+        summary.append(" ", latest);
+      }
       const list = document.createElement("ul");
-      for (const choice of choices) {
+      for (const choice of group.choices) {
         const item = document.createElement("li");
         const link = downloadLink(choice.url.href, choice.name);
         link.textContent = choice.name;
@@ -155,16 +131,29 @@
           });
         }
         item.append(link);
+        if (choice.platform) {
+          const label = document.createElement("span");
+          label.className = "ghe-platform";
+          label.textContent = choice.platform;
+          item.append(label);
+        }
         list.append(item);
       }
-      dialog.append(list);
+      details.append(summary, list);
+      if (group.allFiles) {
+        const all = document.createElement("a");
+        all.href = group.allFiles;
+        all.textContent = "View all files on GitHub";
+        details.append(all);
+      }
+      dialog.append(details);
     }
-    if (official) {
+    for (const url of [official, releases].filter(Boolean)) {
       const link = document.createElement("a");
-      link.href = official.href;
+      link.href = url.href;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
-      link.textContent = `Official downloads on ${official.hostname}`;
+      link.textContent = url === releases ? "Browse all releases on GitHub" : `Official downloads on ${url.hostname}`;
       dialog.append(link);
     }
     document.body.append(dialog);
@@ -183,28 +172,41 @@
     button.setAttribute("aria-busy", "true");
     button.textContent = "Checking…";
     try {
-      const message = { type: "quick-download", ...repository, platform: await getPlatform() };
-      if (!current()) return;
-      message.tag = visibleTag(path);
-      const result = await chrome.runtime.sendMessage(message);
+      const tag = visibleTag(path);
+      const result = await chrome.runtime.sendMessage({
+        type: "quick-download", ...repository, tag, os: navigator.userAgentData?.platform || navigator.platform
+      });
       if (!current()) return;
       if (!result || result.error) {
         showPanel(result?.error || "GitHub could not be reached. Try again.");
         return;
       }
-      const choices = [];
-      for (const asset of result.choices) {
-        const url = safeUrl(asset.url);
-        const kind = assetKind(url, repository);
-        if (kind && typeof asset.name === "string" && asset.name) choices.push({ name: asset.name, url, kind });
+      const groups = [];
+      for (const group of result.groups) {
+        const choices = [];
+        for (const asset of group.choices) {
+          const url = safeUrl(asset.url);
+          const kind = assetKind(url, repository);
+          if (kind && asset.name) choices.push({ ...asset, url, kind });
+        }
+        const allFiles = group.moreFiles ? `/${repository.owner}/${repository.repo}/releases/tag/${encodeURIComponent(group.tag)}` : null;
+        if (choices.length) groups.push({ ...group, choices, allFiles });
       }
-      if (result.direct && result.choices.length === 1 && choices[0]?.kind === "release") {
-        startDownload(choices[0].url.href, choices[0].name);
+      const only = groups[0]?.choices[0];
+      if (result.direct && groups.length === 1 && groups[0].choices.length === 1 && only.kind === "release") {
+        downloadLink(only.url.href, only.name).click();
         return;
       }
-      const version = result.tag ? ` for ${result.tag}` : "";
-      const prompt = choices.length ? `Choose a download${version}.` : `No matching download was found${version}.`;
-      showPanel(prompt, choices, safeUrl(result.official?.url));
+      const official = safeUrl(result.official?.url);
+      const releases = result.more ? new URL(`/${repository.owner}/${repository.repo}/releases`, location.origin) : null;
+      let prompt = "Choose a file to download.";
+      if (!groups.length) {
+        if (official) prompt = "The project provides an official download page.";
+        else if (releases) prompt = "Check the remaining releases for downloadable files.";
+        else prompt = `No downloadable product or official download page was found${tag ? " for " + tag : ""}.`;
+      }
+      if (result.notice) prompt = groups.length || official ? prompt + " " + result.notice : result.notice;
+      showPanel(prompt, groups, official, releases);
     } catch {
       if (current()) showPanel("Quick Download could not complete the request. Refresh the page and try again.");
     } finally {
@@ -244,6 +246,7 @@
     if (!actions) mount.className = "ghe-download-row";
     button = document.createElement("button");
     button.type = "button";
+    button.className = "ghe-button";
     button.id = buttonId;
     button.textContent = "Quick Download";
     button.setAttribute("aria-haspopup", "dialog");
