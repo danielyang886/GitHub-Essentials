@@ -135,13 +135,7 @@
       const details = document.createElement("details");
       details.open = group === groups[0];
       const summary = document.createElement("summary");
-      summary.textContent = group.tag + (group.prerelease ? " (pre-release)" : "");
-      if (group.latest) {
-        const latest = document.createElement("span");
-        latest.className = "ghe-latest";
-        latest.textContent = "Latest";
-        summary.append(" ", latest);
-      }
+      summary.textContent = group.tag + (group.latest ? " · Latest" : group.prerelease ? " · Pre-release" : "");
       const list = document.createElement("ul");
       for (const choice of group.choices) {
         const item = document.createElement("li");
@@ -154,12 +148,6 @@
           });
         }
         item.append(link);
-        if (choice.platform) {
-          const label = document.createElement("span");
-          label.className = "ghe-platform";
-          label.textContent = choice.platform;
-          item.append(label);
-        }
         list.append(item);
       }
       details.append(summary, list);
@@ -230,8 +218,10 @@
       }
       const official = safeUrl(result.official?.url);
       const source = result.source || (!groups.length && !official);
-      const alternatives = alternateLinks(repository, result.sourceTag, { source, official, more: result.more || !groups.length });
-      showPanel(result.notice, groups, alternatives);
+      const visibleGroups = groups.slice(0, 2);
+      const more = result.more || groups.length === 0 || groups.length > visibleGroups.length;
+      const alternatives = alternateLinks(repository, result.sourceTag, { source, official, more });
+      showPanel(result.notice, visibleGroups, alternatives);
     } catch {
       if (current()) showPanel("Could not check releases. Try again.", [],
         alternateLinks(repository, tag, { source: true, more: true }));

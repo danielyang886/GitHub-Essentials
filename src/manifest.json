@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "GitHub Essentials",
   "description": "Browse release downloads and save files or folders directly from public GitHub repository listings.",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "permissions": ["storage"],
   "host_permissions": ["https://api.github.com/*"],
   "background": { "service_worker": "download/background.js" },
