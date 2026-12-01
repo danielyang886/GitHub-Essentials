@@ -3,6 +3,7 @@
 /TASKS.md
 /RESOURCES.md
 /REPOSITORY.md
+/docs/internal/
 
 # Local secrets and signing keys
 .env
