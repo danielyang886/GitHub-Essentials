@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { buildSearchQueries } from "../src/search/query.mjs";
 
+const args = process.argv.slice(2);
+assert.ok(!args.length || (args.length === 1 && args[0] === "--live"),
+  "Usage: node scripts/check-cross-language-query.mjs [--live]");
+
 const languages = ["en", "zh", "es"];
 for (const source of languages) {
   const translated = { en: "database", zh: "数据库", es: "base de datos" };
@@ -57,3 +61,60 @@ assert.deepEqual(result, [
 ]);
 
 console.log("Verified query preservation, symmetric language planning, deduplication, and fallback.");
+
+if (args.includes("--live")) {
+  // Reference pairs measure GitHub retrieval with known translations independently of a provider.
+  const samples = [
+    { en: "database backup", zh: "数据库备份" },
+    { en: "chinese word segmentation", zh: "中文分词" },
+    { en: "rate limiter", zh: "限流器" },
+    { en: "static site generator", zh: "静态网站生成器" }
+  ];
+  const filters = " in:description stars:>=5";
+  const trialLanguages = ["en", "zh"];
+
+  for (const sample of samples) {
+    const results = new Map();
+    for (const source of trialLanguages) {
+      const original = sample[source] + filters;
+      const plans = await buildSearchQueries(original, {
+        source, languages: trialLanguages,
+        translate(text, from, to) {
+          assert.equal(text, sample[from]);
+          return sample[to];
+        }
+      });
+      assert.deepEqual(plans, [source, trialLanguages.find(language => language !== source)]
+        .map(language => ({ language, query: sample[language] + filters })));
+
+      for (const { language, query } of plans) {
+        if (results.has(language)) continue;
+        const url = new URL("https://api.github.com/search/repositories");
+        url.searchParams.set("q", query);
+        url.searchParams.set("per_page", "10");
+        const response = await fetch(url, {
+          headers: { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2026-03-10" },
+          signal: AbortSignal.timeout(15000)
+        });
+        if (!response.ok) {
+          throw new Error(`GitHub search returned HTTP ${response.status} for ${query}`);
+        }
+        const data = await response.json();
+        assert.ok(Array.isArray(data.items));
+        results.set(language, {
+          query, total: data.total_count, incomplete: data.incomplete_results,
+          items: data.items.map(({ id, full_name, description }) => ({ id, full_name, description }))
+        });
+      }
+
+      const [native, supplemental] = plans.map(({ language }) => results.get(language));
+      const nativeIds = new Set(native.items.map(({ id }) => id));
+      const added = supplemental.items.filter(({ id }) => !nativeIds.has(id));
+      console.log(JSON.stringify({
+        source, original, supplemental: supplemental.query, originalTotal: native.total,
+        supplementalTotal: supplemental.total, incomplete: native.incomplete || supplemental.incomplete,
+        addedInTopTen: added.length, added: added.slice(0, 3)
+      }));
+    }
+  }
+}
