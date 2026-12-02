@@ -1,22 +1,18 @@
 {
   "manifest_version": 3,
   "name": "GitHub Essentials",
-  "description": "Download GitHub files and translate selected English or Chinese text locally using its GitHub context.",
-  "version": "0.4.0",
-  "options_ui": { "page": "translate/index.html", "open_in_tab": true },
-  "action": { "default_title": "翻译 GitHub 所选文字 · GitHub Essentials" },
-  "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },
+  "description": "Quickly download compatible GitHub releases and selected repository files or folders.",
+  "version": "0.5.0",
   "permissions": ["storage"],
   "host_permissions": [
-    "https://api.github.com/*",
-    "https://moz-fx-translations-data--303e-prod-translations-data.storage.googleapis.com/*"
+    "https://api.github.com/*"
   ],
   "background": { "service_worker": "download/background.js" },
   "content_scripts": [
     {
       "matches": ["https://github.com/*"],
       "js": ["download/match.js", "download/github-web.js", "download/release-page.js", "download/zip.js",
-        "download/selection.js", "download/page.js", "download/selection-page.js", "translate/selection.js"],
+        "download/selection.js", "download/page.js", "download/selection-page.js"],
       "css": ["download/page.css", "download/selection-page.css"],
       "run_at": "document_idle"
     }
