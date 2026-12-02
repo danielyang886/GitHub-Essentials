@@ -138,3 +138,9 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   request.then(reply, error => reply({ error: error.message, webFallback: error instanceof GitHubApiError }));
   return true;
 });
+
+chrome.action.onClicked.addListener(tab => {
+  const page = new URL(chrome.runtime.getURL("translate/index.html"));
+  if (Number.isInteger(tab.id)) page.searchParams.set("tab", tab.id);
+  chrome.tabs.create({ url: page.href });
+});
