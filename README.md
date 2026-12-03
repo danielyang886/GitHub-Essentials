@@ -54,4 +54,8 @@ GitHub 必装工具是一款面向 GitHub 网页用户的轻量浏览器扩展�
 
 项目希望扩大用户覆盖面、安装量、关注度和知名度。覆盖范围将随实际需求、市场情况和技术可行性调整，面向所有有相关需求的 GitHub 网页用户。
 
-有仓库访问权限的用户可通过 [GitHub Issues](../../issues) 反馈。许可证待确认。
+使用问题和建议可通过 [GitHub Issues](../../issues) 反馈。
+
+### 许可证
+
+项目自有代码采用 MIT 许可。历史版本中的 Bergamot 翻译运行库及其组件继续遵循各自的许可。[MIT 许可证](./LICENSE) · [历史第三方许可与来源说明](https://github.com/danielyang886/GitHub-Essentials/blob/acfadd32521956b7a0de58cf63f83e8ce62b63fb/src/translate/vendor/NOTICE.md)
