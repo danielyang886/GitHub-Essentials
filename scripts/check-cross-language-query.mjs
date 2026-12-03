@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { buildSearchQueries } from "../src/search/query.mjs";
-import { mergeRepositoryResults } from "../src/search/repositories.mjs";
+import { mergeRepositoryResults, nativeRepositoryResults } from "../src/search/repositories.mjs";
 import { createAzureTranslator } from "./azure-translator.mjs";
 import { createLocalTranslator } from "../src/search/libretranslate.mjs";
 import "../src/search/scope.js";
@@ -235,6 +235,22 @@ const ranked = mergeRepositoryResults([
 assert.deepEqual(ranked.map(result => result.item.id), [3, 1, 2]);
 assert.deepEqual(ranked[0].matches, [{ language: "en", rank: 2 }, { language: "zh-Hans", rank: 2 }]);
 assert.deepEqual(ranked[1].matches, [{ language: "en", rank: 1 }]);
+
+const nativeRoute = {
+  logged_in: false, type: "repositories", page: 1, result_count: 1, errors: [],
+  sign_in_path: `/login?${new URLSearchParams({ return_to: repositorySearch.href })}`,
+  results: [{ public: true, repo: { repository: { id: 4, owner_login: "example", name: "queue" } } }]
+};
+const nativeResults = route => nativeRepositoryResults({ blackbirdSearchRoute: route }, repositorySearch);
+assert.deepEqual(nativeResults(nativeRoute), { incomplete: false, items: [{ id: 4, full_name: "example/queue" }] });
+assert.deepEqual(nativeResults({ ...nativeRoute, results: [], result_count: 0, warn_limited_results: true }),
+  { incomplete: true, items: [] });
+for (const changes of [{ logged_in: true }, { logged_in: undefined }, { page: 2 }, { type: "issues" },
+  { sign_in_path: "/login?return_to=%2Fsearch%3Fq%3Dstale%26type%3Drepositories" },
+  { sign_in_path: "/login?return_to=https%3A%2F%2Fexample.com" }, { sign_in_path: "http://[" }, { results: [] },
+  { results: [{ ...nativeRoute.results[0], public: false }] }, { results: [{}] }]) {
+  assert.equal(nativeResults({ ...nativeRoute, ...changes }), undefined);
+}
 
 console.log("Verified query preservation, symmetric language planning, batching, fallback, and repository ranking.");
 

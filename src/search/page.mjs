@@ -1,6 +1,6 @@
 import { buildSearchQueries } from "./query.mjs";
 import { createLocalTranslator } from "./libretranslate.mjs";
-import { mergeRepositoryResults } from "./repositories.mjs";
+import { mergeRepositoryResults, nativeRepositoryResults } from "./repositories.mjs";
 
 const { enabledKey, languages, repositoryQuery } = globalThis.gheSearchScope;
 const labels = { en: "English", "zh-Hans": "简体中文" };
@@ -87,6 +87,25 @@ function stillCurrent(preview) {
   return enabled && current === preview && repositoryQuery(location.href) === preview.query;
 }
 
+function readNativeResults() {
+  const app = document.querySelector('main > react-app[app-name="blackbird-search"]');
+  const data = app?.querySelector(':scope > script[data-target="react-app.embeddedData"]');
+  if (!data) return;
+  let payload;
+  try {
+    payload = JSON.parse(data.textContent)?.payload;
+  } catch {
+    return;
+  }
+  const results = nativeRepositoryResults(payload, location.href);
+  if (!results) return;
+
+  const descriptions = new Map([...app.querySelectorAll('[data-testid="results-list"] h3 .search-title a[href]')]
+    .map(link => [link.getAttribute("href"), link.closest("h3").nextElementSibling?.querySelector(".search-match")?.textContent]));
+  for (const item of results.items) item.description = descriptions.get(`/${item.full_name}`);
+  return results;
+}
+
 function showResults(preview, runs) {
   const supplemental = runs.slice(1);
   const hasAdditional = supplemental.some(run => run.items.length);
@@ -151,10 +170,12 @@ async function loadPreview(preview) {
     }
 
     preview.notice.textContent = "Finding public repositories in English and Simplified Chinese…";
+    const native = readNativeResults();
     const runs = [];
     for (const { language, query } of plans) {
       if (!stillCurrent(preview)) return;
-      runs.push({ language, ...(await send("repositories", { query })) });
+      const cached = runs.length === 0 ? native : undefined;
+      runs.push({ language, ...(cached ?? await send("repositories", { query })) });
     }
     if (stillCurrent(preview)) showResults(preview, runs);
   } catch (error) {
