@@ -59,7 +59,8 @@ for (const query of ['topic:database "README.md"', 'database "unclosed', 'databa
   'database (open OR closed)', 'database `code term`', '"RequestTimeout"', '"HTTP 404"',
   '-"task queue"', '"task queue" "job scheduling"', '"task queue" OR HTTP 404',
   '"task queue" postgresql.conf', 'topic:"task queue"', '"foo任务队列"', String.raw`"task \"queue\""`,
-  'https://example.com "task queue"', String.raw`C:\repos "task queue"`, 'literal:prefix "task queue"']) {
+  'https://example.com "task queue"', String.raw`C:\repos "task queue"`, 'literal:prefix "task queue"',
+  'node-fetch in:name', '"node-fetch" in:name', 'node-fetch async-queue', 'owner/node-fetch']) {
   let calls = 0;
   assert.deepEqual(await buildSearchQueries(query, {
     ...fromEnglish,
@@ -89,6 +90,31 @@ assert.deepEqual(await buildSearchQueries(exactInput, { ...fromEnglish, translat
 assert.deepEqual(await buildSearchQueries('"タスクキュー"', {
   source: "ja", languages: ["ja", "en"], translate: () => "task queue"
 }), [{ language: "ja", query: '"タスクキュー"' }, { language: "en", query: '"task queue"' }]);
+
+for (const phrase of ["event-driven architecture", "event‑driven architecture"]) {
+  for (const wrap of [text => text, text => `"${text}"`]) {
+    const original = `in:description ${wrap(phrase)} stars:>=5`;
+    const plans = await buildSearchQueries(original, {
+      ...fromEnglish,
+      translate(text) {
+        assert.equal(text, phrase);
+        return "事件驱动架构";
+      }
+    });
+    assert.deepEqual(plans, [{ language: "en", query: original },
+      { language: "zh", query: `in:description ${wrap("事件驱动架构")} stars:>=5` }]);
+  }
+}
+
+const excludedCompound = "-event-driven architecture repo:example/demo-app";
+assert.deepEqual(await buildSearchQueries(excludedCompound, {
+  ...fromEnglish,
+  translate(text) {
+    assert.equal(text, "architecture");
+    return "架构";
+  }
+}), [{ language: "en", query: excludedCompound },
+  { language: "zh", query: "-event-driven 架构 repo:example/demo-app" }]);
 
 for (const output of ["database", "Database", "org:other", "database OR cache", '"database"', "«OR»", "", undefined]) {
   assert.deepEqual(await buildSearchQueries("database", { ...fromEnglish, translate: () => output }), [

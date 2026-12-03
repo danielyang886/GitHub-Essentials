@@ -15,6 +15,11 @@ function isPlainWord(token) {
   return WORD.test(token) && !/^[A-Z]{2,}$/.test(token) && !/.[A-Z]/.test(token);
 }
 
+function isCompoundWord(token) {
+  const parts = token.split(/[-‐‑]/u);
+  return parts.length > 1 && !/.[A-Z]/.test(token) && parts.every(isPlainWord);
+}
+
 // A contiguous token can include a quoted qualifier value with spaces.
 function findTextSpans(query) {
   const tokens = /(?:\\[\s\S]|"(?:\\[\s\S]|[^"\\])*"|[^\s"\\])+/gu;
@@ -36,19 +41,23 @@ function findTextSpans(query) {
       termCount++;
       if (termCount === 1) onlyTerm = { token, index };
     }
-    if (!isPlainWord(token)) {
+    const plain = isPlainWord(token);
+    if (!plain && !isCompoundWord(token)) {
       span = undefined;
       continue;
     }
     if (span) {
       span.end = end;
+      span.hasPlainWord ||= plain;
     } else {
-      span = { start: index, end };
+      span = { start: index, end, hasPlainWord: plain };
       spans.push(span);
     }
   }
   if (query.slice(end).trim()) return [];
-  if (spans.length || termCount !== 1) return spans;
+  // A hyphenated word can be a repository name. Use it only in a natural-language span.
+  const textSpans = spans.filter(span => span.hasPlainWord);
+  if (textSpans.length || termCount !== 1) return textSpans;
 
   // A standalone natural-language phrase can also be searched in translation.
   // Keep GitHub's original quotes and leave quoted literals in mixed queries intact.
@@ -56,7 +65,8 @@ function findTextSpans(query) {
   if (!token.startsWith('"') || !token.endsWith('"')) return [];
   const phrase = token.slice(1, -1);
   const words = phrase.split(/\s+/u);
-  if (words.every(isPlainWord) && (words.length > 1 || UNSPACED_PHRASE.test(phrase))) {
+  if (words.some(isPlainWord) && words.every(word => isPlainWord(word) || isCompoundWord(word)) &&
+      (words.length > 1 || UNSPACED_PHRASE.test(phrase))) {
     return [{ start: index + 1, end: index + token.length - 1 }];
   }
   return [];
