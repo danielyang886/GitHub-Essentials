@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { buildSearchQueries } from "../src/search/query.mjs";
 import { mergeRepositoryResults } from "../src/search/repositories.mjs";
 import { createAzureTranslator } from "./azure-translator.mjs";
-import { createLocalTranslator } from "./libretranslate.mjs";
+import { createLocalTranslator } from "../src/search/libretranslate.mjs";
+import "../src/search/scope.js";
 
 const args = new Set(process.argv.slice(2));
 const providerFlags = ["--azure", "--mymemory", "--local"].filter(flag => args.has(flag));
@@ -13,6 +14,20 @@ assert.ok(providerFlags.length <= 1 && [...args].every(arg =>
   "Usage: node scripts/check-cross-language-query.mjs [--live] [--azure | --mymemory | --local [--bilingual]]");
 
 const languages = ["en", "zh", "es"];
+const repositorySearch = new URL("https://github.com/search");
+const queryWithFilters = 'task queue language:Rust stars:>=5 "exact phrase"';
+repositorySearch.searchParams.set("q", queryWithFilters);
+repositorySearch.searchParams.set("type", "repositories");
+const { repositoryQuery } = globalThis.gheSearchScope;
+assert.equal(repositoryQuery(repositorySearch), queryWithFilters);
+for (const [key, value] of [["type", "issues"], ["page", "2"], ["s", "stars"], ["q", "task queue is:private"],
+  ["q", "task queue visibility:internal"], ["q", "task queue sort:stars"], ["q", "a".repeat(257)]]) {
+  const outside = new URL(repositorySearch);
+  outside.searchParams.set(key, value);
+  assert.equal(repositoryQuery(outside), null);
+}
+assert.equal(repositoryQuery("https://example.com/search?q=hello&type=repositories"), null);
+
 for (const source of languages) {
   const translated = { en: "database", zh: "数据库", es: "base de datos" };
   const input = `  ${translated[source]}  language:Rust -label:"needs review" HTTP 404 `;

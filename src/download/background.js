@@ -1,4 +1,4 @@
-importScripts("match.js", "selection-tree.js");
+importScripts("match.js", "selection-tree.js", "../search/scope.js", "../search/background.js");
 
 class GitHubApiError extends Error {}
 
