@@ -3,6 +3,17 @@ const TRANSLATED_WORD = /^\p{L}[\p{L}\p{M}]*(?:['’\-‐‑]\p{L}[\p{L}\p{M}]*)
 const DECORATIVE_QUOTES = new Map([["«", "»"], ["“", "”"], ["‘", "’"], ["「", "」"], ["『", "』"]]);
 const OPERATOR = /^(?:AND|OR|NOT)$/;
 const QUOTED = /"(?:\\[\s\S]|[^"\\])*"/gu;
+const REPOSITORY_QUALIFIERS = new Set([
+  "archived", "created", "deployable", "deployed", "followers", "fork", "forks", "good-first-issues", "has",
+  "help-wanted-issues", "in", "is", "language", "license", "mirror", "org", "pushed", "repo", "size", "stars",
+  "template", "topic", "topics", "user"
+]);
+const QUALIFIER = /^-?([a-z][\w.-]*):\S/i;
+const UNSPACED_PHRASE = /^[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Thai}\p{M}]+$/u;
+
+function isPlainWord(token) {
+  return WORD.test(token) && !/^[A-Z]{2,}$/.test(token) && !/.[A-Z]/.test(token);
+}
 
 // A contiguous token can include a quoted qualifier value with spaces.
 function findTextSpans(query) {
@@ -10,6 +21,8 @@ function findTextSpans(query) {
   const spans = [];
   let end = 0;
   let span;
+  let onlyTerm;
+  let termCount = 0;
 
   for (const { 0: token, index } of query.matchAll(tokens)) {
     if (query.slice(end, index).trim()) return [];
@@ -18,7 +31,12 @@ function findTextSpans(query) {
     // grouping and code-style literals to GitHub's original search.
     const unquoted = token.replace(QUOTED, "");
     if (/^-?\//.test(unquoted) || /[()\x60]/.test(unquoted)) return [];
-    if (!WORD.test(token) || /^[A-Z]{2,}$/.test(token) || /.[A-Z]/.test(token)) {
+    const qualifier = QUALIFIER.exec(token)?.[1].toLowerCase();
+    if (!REPOSITORY_QUALIFIERS.has(qualifier) && !qualifier?.startsWith("props.")) {
+      termCount++;
+      if (termCount === 1) onlyTerm = { token, index };
+    }
+    if (!isPlainWord(token)) {
       span = undefined;
       continue;
     }
@@ -29,7 +47,19 @@ function findTextSpans(query) {
       spans.push(span);
     }
   }
-  return query.slice(end).trim() ? [] : spans;
+  if (query.slice(end).trim()) return [];
+  if (spans.length || termCount !== 1) return spans;
+
+  // A standalone natural-language phrase can also be searched in translation.
+  // Keep GitHub's original quotes and leave quoted literals in mixed queries intact.
+  const { token, index } = onlyTerm;
+  if (!token.startsWith('"') || !token.endsWith('"')) return [];
+  const phrase = token.slice(1, -1);
+  const words = phrase.split(/\s+/u);
+  if (words.every(isPlainWord) && (words.length > 1 || UNSPACED_PHRASE.test(phrase))) {
+    return [{ start: index + 1, end: index + token.length - 1 }];
+  }
+  return [];
 }
 
 function plainText(output) {

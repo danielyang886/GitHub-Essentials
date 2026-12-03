@@ -55,8 +55,11 @@ assert.deepEqual((await buildSearchQueries(input, fromEnglish)).map(item => item
   input, '数据库 OR 数据库 -fork:false "exact phrase" src/index.js RequestTimeout'
 ]);
 
-for (const query of ['topic:database "exact phrase"', 'database "unclosed', 'database /a b/',
-  'database (open OR closed)', 'database `code term`']) {
+for (const query of ['topic:database "README.md"', 'database "unclosed', 'database /a b/',
+  'database (open OR closed)', 'database `code term`', '"RequestTimeout"', '"HTTP 404"',
+  '-"task queue"', '"task queue" "job scheduling"', '"task queue" OR HTTP 404',
+  '"task queue" postgresql.conf', 'topic:"task queue"', '"foo任务队列"', String.raw`"task \"queue\""`,
+  'https://example.com "task queue"', String.raw`C:\repos "task queue"`, 'literal:prefix "task queue"']) {
   let calls = 0;
   assert.deepEqual(await buildSearchQueries(query, {
     ...fromEnglish,
@@ -64,6 +67,28 @@ for (const query of ['topic:database "exact phrase"', 'database "unclosed', 'dat
   }), [{ language: "en", query }]);
   assert.equal(calls, 0);
 }
+
+const exactTerms = { en: "task queue", zh: "任务队列", es: "cola de tareas" };
+const exactQuery = word => `  in:description "${word}" stars:>=5 -topic:"private projects"  `;
+for (const source of languages) {
+  const results = await buildSearchQueries(exactQuery(exactTerms[source]), {
+    source, languages,
+    translateBatch({ texts, targets }) {
+      assert.deepEqual(texts, [exactTerms[source]]);
+      return { translations: new Map(targets.map(target => [target, [exactTerms[target]]])) };
+    }
+  });
+  assert.deepEqual(results, [source, ...languages.filter(language => language !== source)]
+    .map(language => ({ language, query: exactQuery(exactTerms[language]) })));
+}
+
+const exactInput = exactQuery(exactTerms.en);
+assert.deepEqual(await buildSearchQueries(exactInput, { ...fromEnglish, translate: () => '队列" org:other' }),
+  [{ language: "en", query: exactInput }]);
+
+assert.deepEqual(await buildSearchQueries('"タスクキュー"', {
+  source: "ja", languages: ["ja", "en"], translate: () => "task queue"
+}), [{ language: "ja", query: '"タスクキュー"' }, { language: "en", query: '"task queue"' }]);
 
 for (const output of ["database", "Database", "org:other", "database OR cache", '"database"', "«OR»", "", undefined]) {
   assert.deepEqual(await buildSearchQueries("database", { ...fromEnglish, translate: () => output }), [
