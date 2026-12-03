@@ -16,8 +16,6 @@
   globalThis.gheSearchScope = Object.freeze({
     repositoryQuery,
     enabledKey: "gheCrossLanguageEnabled",
-    languages: Object.freeze(["en", "zh-Hans"]),
-    localUrl: "http://127.0.0.1:5000",
-    localPermission: "http://127.0.0.1/*"
+    languages: Object.freeze(["en", "zh-Hans"])
   });
 })();

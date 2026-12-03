@@ -2,16 +2,16 @@
   "manifest_version": 3,
   "name": "GitHub Essentials",
   "description": "Quickly download compatible GitHub releases and selected repository files or folders.",
-  "version": "0.6.4",
-  "permissions": ["storage"],
+  "version": "0.6.5",
+  "permissions": ["storage", "offscreen"],
+  "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },
   "host_permissions": [
     "https://api.github.com/*"
   ],
-  "optional_host_permissions": ["http://127.0.0.1/*"],
   "background": { "service_worker": "download/background.js" },
   "options_ui": { "page": "search/settings.html", "open_in_tab": true },
   "web_accessible_resources": [
-    { "resources": ["search/page.mjs", "search/query.mjs", "search/browser-translator.mjs", "search/libretranslate.mjs", "search/repositories.mjs"],
+    { "resources": ["search/page.mjs", "search/query.mjs", "search/repositories.mjs"],
       "matches": ["https://github.com/*"] }
   ],
   "content_scripts": [

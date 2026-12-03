@@ -1,34 +1,48 @@
 (() => {
-  const { repositoryQuery, enabledKey, languages, localUrl, localPermission } = globalThis.gheSearchScope;
-  const permissions = { origins: [localPermission] };
+  const { repositoryQuery, enabledKey } = globalThis.gheSearchScope;
+  const translationDocument = "search/translation/index.html";
   const rateLimitMessage = "GitHub is limiting preview requests. Try again later.";
   let repositoryQueue = Promise.resolve();
   let resumeSearch;
+  let openingTranslator;
 
-  function checkedLocalBody(operation, body) {
-    const text = value => typeof value === "string" && value.trim().length && value.length <= 256;
-    if (operation === "languages") return undefined;
-    if (operation === "detect" && text(body?.q)) return { q: body.q };
-    if (operation === "translate" && Array.isArray(body?.q) && body.q.length > 0 &&
-        body.q.length <= 128 && body.q.every(text) && body.q.join(" ").length <= 256 &&
-        languages.includes(body.source) && languages.includes(body.target) && body.source !== body.target) {
-      return { q: body.q, source: body.source, target: body.target, format: "text" };
+  async function openTranslator() {
+    if (openingTranslator) return openingTranslator;
+    const url = chrome.runtime.getURL(translationDocument);
+    openingTranslator = (async () => {
+      if (chrome.runtime.getContexts) {
+        const documents = await chrome.runtime.getContexts({
+          contextTypes: ["OFFSCREEN_DOCUMENT"], documentUrls: [url]
+        });
+        if (documents.length) return;
+      } else if ((await clients.matchAll()).some(client => client.url === url)) {
+        return;
+      }
+      await chrome.offscreen.createDocument({
+        url: translationDocument,
+        reasons: ["WORKERS"],
+        justification: "Run the packaged query translation model on this device."
+      });
+    })();
+    try {
+      await openingTranslator;
+    } finally {
+      openingTranslator = undefined;
     }
-    throw new Error("Invalid local translation request.");
   }
 
-  async function localRequest(operation, requestedBody) {
-    if (!(await chrome.permissions.contains(permissions))) throw new Error("Allow the local translator in settings.");
-    const body = checkedLocalBody(operation, requestedBody);
-    const response = await fetch(`${localUrl}/${operation}`, {
-      method: body ? "POST" : "GET",
-      headers: body ? { "Content-Type": "application/json" } : undefined,
-      body: body && JSON.stringify(body),
-      signal: AbortSignal.timeout(4500), credentials: "omit", redirect: "error", cache: "no-store",
-      referrerPolicy: "no-referrer"
-    }).catch(() => { throw new Error(`Local translation is unavailable at ${localUrl}.`); });
-    if (!response.ok) throw new Error(`Local translation returned HTTP ${response.status}.`);
-    return response.json();
+  async function translate(texts) {
+    if (!Array.isArray(texts) || !texts.length || texts.length > 128 ||
+        !texts.every(text => typeof text === "string" && text.trim() && text.length <= 256) ||
+        texts.join(" ").length > 256) throw new Error("Invalid translation request.");
+    try {
+      await openTranslator();
+      const reply = await chrome.runtime.sendMessage({ type: "ghe-translate-on-device", texts });
+      if (!reply || reply.failed) throw new Error("Translation failed.");
+      return reply.translation;
+    } catch {
+      throw new Error("The on-device translator could not finish this search.");
+    }
   }
 
   async function readRepositories(query) {
@@ -75,16 +89,11 @@
   }
 
   async function handle(message, sender) {
-    if (message.operation === "permission") return chrome.permissions.contains(permissions);
-    if (message.operation === "settings") return chrome.runtime.openOptionsPage();
-
     const nativeQuery = repositoryQuery(sender.url);
     const prefs = await chrome.storage.local.get(enabledKey);
     if (!nativeQuery || prefs[enabledKey] !== true) throw new Error("The repository search preview is off.");
 
-    if (["languages", "detect", "translate"].includes(message.operation)) {
-      return localRequest(message.operation, message.body);
-    }
+    if (message.operation === "translate") return translate(message.texts);
     if (message.operation === "repositories" && typeof message.query === "string") {
       const variant = new URL(sender.url);
       variant.searchParams.set("q", message.query);
@@ -98,9 +107,5 @@
         !sender.url || new URL(sender.url).origin !== "https://github.com") return false;
     handle(message, sender).then(data => reply({ data }), error => reply({ error: error.message }));
     return true;
-  });
-
-  chrome.permissions.onRemoved.addListener(({ origins }) => {
-    if (origins?.includes(localPermission)) void chrome.storage.local.remove(enabledKey);
   });
 })();

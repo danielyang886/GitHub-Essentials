@@ -1,0 +1,3 @@
+bergamot-translator-worker.js text eol=lf
+bergamot-translator-worker.wasm binary
+*.gz binary
