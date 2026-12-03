@@ -259,7 +259,7 @@ async function searchRepositories(query) {
   return results;
 }
 
-async function compareRepositories([original, ...supplemental]) {
+async function compareRepositories([original, ...supplemental], references) {
   const native = await searchRepositories(original.query);
   const nativeIds = new Set(native.items.map(({ id }) => id));
   const lists = [{ language: original.language, items: native.items }];
@@ -267,10 +267,23 @@ async function compareRepositories([original, ...supplemental]) {
     const other = await searchRepositories(query);
     lists.push({ language, items: other.items });
     const added = other.items.filter(({ id }) => !nativeIds.has(id));
+    const referenceQuery = references?.get(language);
+    let reference;
+    if (referenceQuery) {
+      const known = await searchRepositories(referenceQuery);
+      const translatedIds = new Set(other.items.map(({ id }) => id));
+      const missed = known.items.filter(({ id }) => !translatedIds.has(id));
+      reference = {
+        query: referenceQuery, total: known.total, incomplete: known.incomplete,
+        returned: known.items.length, sharedInTopTen: known.items.length - missed.length,
+        examplesMissingFromTranslation: missed.slice(0, 3)
+      };
+    }
     console.log(JSON.stringify({
       source: original.language, target: language, original: original.query, supplemental: query,
       originalTotal: native.total, supplementalTotal: other.total,
-      incomplete: native.incomplete || other.incomplete, addedInTopTen: added.length, added: added.slice(0, 3)
+      incomplete: native.incomplete || other.incomplete, addedInTopTen: added.length, added: added.slice(0, 3),
+      reference
     }));
   }
   const merged = mergeRepositoryResults(lists);
@@ -307,12 +320,15 @@ if (provider) {
     : undefined;
   const local = provider === "local" ? createLocalTranslator({ endpoint: process.env.GHE_LIBRETRANSLATE_URL }) : undefined;
   const checkedLanguages = bilingualLocal ? ["en", "zh-Hans"] : trialLanguages;
+  const filters = " in:description stars:>=5";
   if (local && !(await local.supports(checkedLanguages))) {
     throw new Error(`Local LibreTranslate must support all directions between ${checkedLanguages.join(", ")}.`);
   }
   const translateBatch = azure ?? local?.translateBatch;
   const failures = [];
   for (const [index, sample] of samples.entries()) {
+    const references = index === 0 && args.has("--live")
+      ? new Map(checkedLanguages.map(language => [language, sample[language] + filters])) : undefined;
     for (const source of checkedLanguages) {
       const text = sample[source];
       const start = performance.now();
@@ -328,7 +344,7 @@ if (provider) {
       const translation = translateBatch
         ? { translateBatch: observeFailure(translateBatch) }
         : { source, translate: observeFailure(queryMyMemory) };
-      const plans = await buildSearchQueries(text + " in:description stars:>=5", {
+      const plans = await buildSearchQueries(text + filters, {
         languages: checkedLanguages, ...translation
       });
       console.log(JSON.stringify({ provider, source, ms: Math.round(performance.now() - start), plans }));
@@ -336,7 +352,7 @@ if (provider) {
         failures.push({ text, expectedSource: source, available: plans.map(plan => plan.language),
           error: serviceError?.message });
       }
-      if (index === 0 && plans.length > 1 && args.has("--live")) await compareRepositories(plans);
+      if (references && plans.length > 1) await compareRepositories(plans, references);
     }
   }
   assert.deepEqual(failures, [], "Expected a correctly detected source and a distinct query for each language.");
