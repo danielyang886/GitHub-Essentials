@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { buildSearchQueries } from "../src/search/query.mjs";
+import { createAzureTranslator } from "./azure-translator.mjs";
 
-const args = process.argv.slice(2);
-assert.ok(!args.length || (args.length === 1 && args[0] === "--live"),
-  "Usage: node scripts/check-cross-language-query.mjs [--live]");
+const args = new Set(process.argv.slice(2));
+const provider = args.has("--azure") ? "azure" : args.has("--mymemory") ? "mymemory" : undefined;
+assert.ok([...args].every(arg => ["--live", "--azure", "--mymemory"].includes(arg)) &&
+  !(args.has("--azure") && args.has("--mymemory")),
+  "Usage: node scripts/check-cross-language-query.mjs [--live] [--azure | --mymemory]");
 
 const languages = ["en", "zh", "es"];
 for (const source of languages) {
@@ -43,11 +46,20 @@ for (const query of ['topic:database "exact phrase"', 'database "unclosed', 'dat
   assert.equal(calls, 0);
 }
 
-for (const output of ["database", "Database", "org:other", "database OR cache", '"database"', "", undefined]) {
+for (const output of ["database", "Database", "org:other", "database OR cache", '"database"', "«OR»", "", undefined]) {
   assert.deepEqual(await buildSearchQueries("database", { ...fromEnglish, translate: () => output }), [
     { language: "en", query: "database" }
   ]);
 }
+
+const snapshotQuery = "filesystem snapshots without root privileges in:description stars:>=5";
+assert.deepEqual(await buildSearchQueries(snapshotQuery, {
+  source: "en", languages: ["en", "es"],
+  translate: () => "Instantáneas del sistema de archivos sin privilegios de «root»"
+}), [
+  { language: "en", query: snapshotQuery },
+  { language: "es", query: "Instantáneas del sistema de archivos sin privilegios de root in:description stars:>=5" }
+]);
 
 const result = await buildSearchQueries("database", {
   source: "en", languages: ["en", "zh", "es", "es"],
@@ -60,9 +72,180 @@ assert.deepEqual(result, [
   { language: "en", query: "database" }, { language: "es", query: "base de datos" }
 ]);
 
-console.log("Verified query preservation, symmetric language planning, deduplication, and fallback.");
+const trialLanguages = ["en", "zh-Hans", "es"];
+const sampleQuery = '  incremental backup -label:"private staging" repair queue HTTP 404  ';
+const batchResponse = [
+  { detectedLanguage: { language: "en", score: 0.99 }, translations: [
+    { to: "es", text: "copia de seguridad incremental" }, { to: "zh-Hans", text: "增量备份" }
+  ] },
+  { detectedLanguage: { language: "en", score: 0.96 }, translations: [
+    { to: "zh-Hans", text: "修复队列。" }, { to: "es", text: "cola de reparación" }
+  ] }
+];
+const expectedBatch = [
+  { language: "en", query: sampleQuery },
+  { language: "zh-Hans", query: '  增量备份 -label:"private staging" 修复队列 HTTP 404  ' },
+  { language: "es", query: '  copia de seguridad incremental -label:"private staging" cola de reparación HTTP 404  ' }
+];
+let batchRequests = 0;
+const mockAzure = fetchImpl => createAzureTranslator({ key: "unit-test", region: "test-region", fetchImpl });
+const plannedBatch = await buildSearchQueries(sampleQuery, {
+  languages: trialLanguages,
+  translateBatch: mockAzure((url, request) => {
+    batchRequests++;
+    assert.equal(url.origin, "https://api.cognitive.microsofttranslator.com");
+    assert.deepEqual(url.searchParams.getAll("to"), trialLanguages);
+    assert.equal(url.searchParams.has("from"), false);
+    assert.equal(url.href.includes("incremental"), false);
+    assert.equal(request.method, "POST");
+    assert.equal(request.credentials, "omit");
+    assert.equal(request.redirect, "error");
+    assert.equal(request.referrerPolicy, "no-referrer");
+    assert.equal(request.headers["Ocp-Apim-Subscription-Region"], "test-region");
+    assert.deepEqual(JSON.parse(request.body), [{ Text: "incremental backup" }, { Text: "repair queue" }]);
+    return Response.json(batchResponse);
+  })
+});
+assert.equal(batchRequests, 1);
+assert.deepEqual(plannedBatch, expectedBatch);
 
-if (args.includes("--live")) {
+for (const [label, getResponse] of Object.entries({
+  unauthorized: () => new Response(null, { status: 401 }),
+  throttled: () => new Response(null, { status: 429 }),
+  timeout: () => { throw new DOMException("Timed out", "TimeoutError"); },
+  malformed: () => Response.json({ translations: [] }),
+  uncertainLanguage: () => Response.json([batchResponse[0], {
+    ...batchResponse[1], detectedLanguage: { language: "en", score: 0.35 }
+  }]),
+  mixedLanguage: () => Response.json([batchResponse[0], {
+    ...batchResponse[1], detectedLanguage: { language: "es", score: 0.96 }
+  }])
+})) {
+  assert.deepEqual(await buildSearchQueries(sampleQuery, {
+    languages: trialLanguages, translateBatch: mockAzure(getResponse)
+  }), [{ language: undefined, query: sampleQuery }], label);
+}
+
+const protectedQuery = 'repo:octocat/Hello-World "exact phrase" HTTP 404';
+let protectedRequests = 0;
+assert.deepEqual(await buildSearchQueries(protectedQuery, {
+  languages: trialLanguages, translateBatch() { protectedRequests++; }
+}), [{ language: undefined, query: protectedQuery }]);
+assert.equal(protectedRequests, 0);
+
+const sampleTexts = { en: "task queue", "zh-Hans": "任务队列", es: "cola de tareas" };
+for (const source of trialLanguages) {
+  const targets = trialLanguages.filter(target => target !== source);
+  const plans = await buildSearchQueries(sampleTexts[source], {
+    source, languages: trialLanguages,
+    translateBatch: mockAzure(url => {
+      assert.equal(url.searchParams.get("from"), source);
+      assert.deepEqual(url.searchParams.getAll("to"), targets);
+      return Response.json([{ translations: targets.map(to => ({ to, text: sampleTexts[to] })) }]);
+    })
+  });
+  assert.deepEqual(plans, [source, ...targets].map(language => ({ language, query: sampleTexts[language] })));
+}
+
+for (const text of [undefined, "org:other", "cache OR backup"]) {
+  const translations = [{ to: "es", text: "cola de reparación" }, { to: "zh-Hans", text }];
+  assert.deepEqual(await buildSearchQueries(sampleQuery, {
+    languages: trialLanguages,
+    translateBatch: mockAzure(() => Response.json([batchResponse[0], { ...batchResponse[1], translations }]))
+  }), [expectedBatch[0], expectedBatch[2]]);
+}
+
+console.log("Verified query preservation, symmetric language planning, one-request batching, and fallback.");
+
+const repositoryResults = new Map();
+async function searchRepositories(query) {
+  if (repositoryResults.has(query)) return repositoryResults.get(query);
+  const url = new URL("https://api.github.com/search/repositories");
+  url.searchParams.set("q", query);
+  url.searchParams.set("per_page", "10");
+  const response = await fetch(url, {
+    headers: { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2026-03-10" },
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!response.ok) throw new Error(`GitHub search returned HTTP ${response.status} for ${query}`);
+  const data = await response.json();
+  assert.ok(Array.isArray(data.items));
+  const results = {
+    query, total: data.total_count, incomplete: data.incomplete_results,
+    items: data.items.map(({ id, full_name, description }) => ({ id, full_name, description }))
+  };
+  repositoryResults.set(query, results);
+  return results;
+}
+
+async function compareRepositories([original, ...supplemental]) {
+  const native = await searchRepositories(original.query);
+  const nativeIds = new Set(native.items.map(({ id }) => id));
+  for (const { language, query } of supplemental) {
+    const other = await searchRepositories(query);
+    const added = other.items.filter(({ id }) => !nativeIds.has(id));
+    console.log(JSON.stringify({
+      source: original.language, target: language, original: original.query, supplemental: query,
+      originalTotal: native.total, supplementalTotal: other.total,
+      incomplete: native.incomplete || other.incomplete, addedInTopTen: added.length, added: added.slice(0, 3)
+    }));
+  }
+}
+
+async function queryMyMemory(text, source, target) {
+  const code = language => language === "zh-Hans" ? "zh-CN" : language;
+  const url = new URL("https://api.mymemory.translated.net/get");
+  url.searchParams.set("q", text);
+  url.searchParams.set("langpair", `${code(source)}|${code(target)}`);
+  const response = await fetch(url, {
+    signal: AbortSignal.timeout(5000), credentials: "omit", redirect: "error", referrerPolicy: "no-referrer"
+  });
+  if (!response.ok) throw new Error(`MyMemory HTTP ${response.status}`);
+  const data = await response.json();
+  if (data.responseStatus !== 200 || typeof data.responseData?.translatedText !== "string") {
+    throw new Error(`MyMemory returned no translation (${data.responseStatus}).`);
+  }
+  return data.responseData.translatedText;
+}
+
+if (provider) {
+  // Only these public trial phrases are sent to the translator. Never pass user queries here.
+  const samples = [
+    sampleTexts,
+    { en: "filesystem snapshots without root privileges", "zh-Hans": "无管理员权限的文件系统快照", es: "instantáneas del sistema de archivos sin privilegios de administrador" }
+  ];
+  const azure = provider === "azure"
+    ? createAzureTranslator({ key: process.env.GHE_AZURE_TRANSLATOR_KEY, region: process.env.GHE_AZURE_TRANSLATOR_REGION })
+    : undefined;
+  for (const [index, sample] of samples.entries()) {
+    for (const [source, text] of Object.entries(sample)) {
+      const start = performance.now();
+      let serviceError;
+      const observeFailure = translate => async (...values) => {
+        try {
+          return await translate(...values);
+        } catch (error) {
+          serviceError = error;
+          throw error;
+        }
+      };
+      const translation = azure
+        ? { translateBatch: observeFailure(azure) }
+        : { source, translate: observeFailure(queryMyMemory) };
+      const plans = await buildSearchQueries(text + " in:description stars:>=5", {
+        languages: trialLanguages, ...translation
+      });
+      if (serviceError) throw serviceError;
+      console.log(JSON.stringify({ provider, source, ms: Math.round(performance.now() - start), plans }));
+      assert.equal(plans[0].language, source, `Expected source language ${source} for ${text}`);
+      assert.deepEqual(new Set(plans.map(plan => plan.language)), new Set(trialLanguages),
+        `All three languages should produce a distinct query for ${text}`);
+      if (index === 0 && args.has("--live")) await compareRepositories(plans);
+    }
+  }
+}
+
+if (args.has("--live") && !provider) {
   // Reference pairs measure GitHub retrieval with known translations independently of a provider.
   const samples = [
     { en: "database backup", zh: "数据库备份" },
@@ -74,7 +257,6 @@ if (args.includes("--live")) {
   const trialLanguages = ["en", "zh"];
 
   for (const sample of samples) {
-    const results = new Map();
     for (const source of trialLanguages) {
       const original = sample[source] + filters;
       const plans = await buildSearchQueries(original, {
@@ -87,34 +269,7 @@ if (args.includes("--live")) {
       assert.deepEqual(plans, [source, trialLanguages.find(language => language !== source)]
         .map(language => ({ language, query: sample[language] + filters })));
 
-      for (const { language, query } of plans) {
-        if (results.has(language)) continue;
-        const url = new URL("https://api.github.com/search/repositories");
-        url.searchParams.set("q", query);
-        url.searchParams.set("per_page", "10");
-        const response = await fetch(url, {
-          headers: { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2026-03-10" },
-          signal: AbortSignal.timeout(15000)
-        });
-        if (!response.ok) {
-          throw new Error(`GitHub search returned HTTP ${response.status} for ${query}`);
-        }
-        const data = await response.json();
-        assert.ok(Array.isArray(data.items));
-        results.set(language, {
-          query, total: data.total_count, incomplete: data.incomplete_results,
-          items: data.items.map(({ id, full_name, description }) => ({ id, full_name, description }))
-        });
-      }
-
-      const [native, supplemental] = plans.map(({ language }) => results.get(language));
-      const nativeIds = new Set(native.items.map(({ id }) => id));
-      const added = supplemental.items.filter(({ id }) => !nativeIds.has(id));
-      console.log(JSON.stringify({
-        source, original, supplemental: supplemental.query, originalTotal: native.total,
-        supplementalTotal: supplemental.total, incomplete: native.incomplete || supplemental.incomplete,
-        addedInTopTen: added.length, added: added.slice(0, 3)
-      }));
+      await compareRepositories(plans);
     }
   }
 }
