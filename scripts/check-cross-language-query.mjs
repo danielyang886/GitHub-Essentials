@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { buildSearchQueries } from "../src/search/query.mjs";
 import { mergeRepositoryResults, nativeRepositoryResults } from "../src/search/repositories.mjs";
 import { createAzureTranslator } from "./azure-translator.mjs";
+import { createBrowserTranslator } from "../src/search/browser-translator.mjs";
 import { createLocalTranslator } from "../src/search/libretranslate.mjs";
 import "../src/search/scope.js";
 
@@ -277,6 +278,64 @@ assert.deepEqual(await buildSearchQueries(sampleTexts.en, { source: "en", langua
   translateBatch: localPartial.translateBatch }), [
   { language: "en", query: sampleTexts.en }, { language: "es", query: sampleTexts.es }
 ]);
+
+const browserLanguages = ["en", "zh-Hans"];
+const browserCalls = [];
+let detectorStatus = "downloadable";
+let pairStatus = "available";
+let detectedLanguage = "en";
+let confidence = 0.99;
+const browser = createBrowserTranslator({
+  detector: {
+    availability: async () => detectorStatus,
+    async create() {
+      assert.equal(detectorStatus, "available");
+      return {
+        async detect(text) {
+          browserCalls.push(text);
+          return [{ detectedLanguage, confidence }];
+        },
+        destroy() { browserCalls.push("detector closed"); }
+      };
+    }
+  },
+  translator: {
+    availability: async ({ targetLanguage }) => targetLanguage === "zh-Hans" ? pairStatus : "available",
+    async create({ sourceLanguage, targetLanguage }) {
+      assert.equal(pairStatus, "available");
+      assert.notEqual(sourceLanguage, targetLanguage);
+      return {
+        async translate(text) { browserCalls.push(text); return sampleTexts[targetLanguage]; },
+        destroy() { browserCalls.push("translator closed"); }
+      };
+    }
+  }
+});
+const browserRequest = { texts: [sampleTexts.en], targets: browserLanguages };
+assert.equal(await browser.supports(browserLanguages), false);
+assert.equal(await browser.translateBatch(browserRequest), undefined);
+detectorStatus = "available";
+pairStatus = "downloadable";
+assert.equal(await browser.supports(browserLanguages), false);
+assert.equal((await browser.translateBatch({ ...browserRequest, source: "en" })).translations.size, 0);
+pairStatus = "available";
+assert.equal(await browser.supports(browserLanguages), true);
+for (const source of browserLanguages) {
+  detectedLanguage = source;
+  const target = browserLanguages.find(language => language !== source);
+  const text = sampleTexts[source];
+  const plans = await buildSearchQueries(`${text} in:description`, { languages: browserLanguages,
+    translateBatch: browser.translateBatch });
+  assert.deepEqual(plans, [{ language: source, query: `${text} in:description` },
+    { language: target, query: `${sampleTexts[target]} in:description` }]);
+  assert.deepEqual(browserCalls.splice(0), [text, "detector closed", text, "translator closed"]);
+}
+for (const [language, score] of [["en", 0.5], ["ja", 0.95]]) {
+  detectedLanguage = language;
+  confidence = score;
+  assert.equal(await browser.translateBatch(browserRequest), undefined);
+  assert.deepEqual(browserCalls.splice(0), [sampleTexts.en, "detector closed"]);
+}
 
 const ranked = mergeRepositoryResults([
   { language: "en", items: [{ id: 1 }, { id: 3 }, { id: 1 }, { full_name: "missing/id" }] },

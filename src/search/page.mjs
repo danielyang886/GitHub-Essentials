@@ -1,4 +1,5 @@
 import { buildSearchQueries } from "./query.mjs";
+import { createBrowserTranslator } from "./browser-translator.mjs";
 import { createLocalTranslator } from "./libretranslate.mjs";
 import { mergeRepositoryResults, nativeRepositoryResults } from "./repositories.mjs";
 
@@ -22,6 +23,7 @@ async function send(operation, args = {}) {
   return reply.data;
 }
 
+const browser = createBrowserTranslator();
 const local = createLocalTranslator({
   async fetchImpl(url, { body, signal }) {
     signal.throwIfAborted();
@@ -41,7 +43,7 @@ toggle.addEventListener("click", async event => {
   if (changing) return;
   changing = true;
   try {
-    if (!enabled && !(await send("permission"))) {
+    if (!enabled && !(await browser.supports(languages)) && !(await send("permission"))) {
       await send("settings");
       return;
     }
@@ -77,7 +79,7 @@ function makePreview(query, resultsHost) {
   title.textContent = "Cross-language repository preview";
   const notice = document.createElement("p");
   notice.setAttribute("role", "status");
-  notice.textContent = "Checking the local translator…";
+  notice.textContent = "Checking on-device translation…";
   section.append(title, notice);
   resultsHost.before(section);
   return { query, section, notice };
@@ -155,6 +157,13 @@ async function loadPreview(preview) {
       async translateBatch(request) {
         try {
           if (!stillCurrent(preview)) return;
+          const browserReady = await browser.supports(languages);
+          if (!stillCurrent(preview)) return;
+          if (browserReady) {
+            const translated = await browser.translateBatch(request).catch(() => undefined);
+            if (translated?.translations.size) return translated;
+            if (!stillCurrent(preview) || !(await send("permission"))) return;
+          }
           if (!(await local.supports(languages))) throw new Error("The local translator needs both English–Chinese directions.");
           if (stillCurrent(preview)) return await local.translateBatch(request);
         } catch (error) {
