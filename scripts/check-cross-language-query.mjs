@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { buildSearchQueries } from "../src/search/query.mjs";
+import { mergeRepositoryResults } from "../src/search/repositories.mjs";
 import { createAzureTranslator } from "./azure-translator.mjs";
+import { createLocalTranslator } from "./libretranslate.mjs";
 
 const args = new Set(process.argv.slice(2));
-const provider = args.has("--azure") ? "azure" : args.has("--mymemory") ? "mymemory" : undefined;
-assert.ok([...args].every(arg => ["--live", "--azure", "--mymemory"].includes(arg)) &&
-  !(args.has("--azure") && args.has("--mymemory")),
-  "Usage: node scripts/check-cross-language-query.mjs [--live] [--azure | --mymemory]");
+const providerFlags = ["--azure", "--mymemory", "--local"].filter(flag => args.has(flag));
+const provider = providerFlags[0]?.slice(2);
+const bilingualLocal = provider === "local" && args.has("--bilingual");
+assert.ok(providerFlags.length <= 1 && [...args].every(arg =>
+  arg === "--live" || arg === providerFlags[0] || (arg === "--bilingual" && bilingualLocal)),
+  "Usage: node scripts/check-cross-language-query.mjs [--live] [--azure | --mymemory | --local [--bilingual]]");
 
 const languages = ["en", "zh", "es"];
 for (const source of languages) {
@@ -155,7 +159,69 @@ for (const text of [undefined, "org:other", "cache OR backup"]) {
   }), [expectedBatch[0], expectedBatch[2]]);
 }
 
-console.log("Verified query preservation, symmetric language planning, one-request batching, and fallback.");
+for (const endpoint of ["https://127.0.0.1:5000", "http://example.com", "http://127.0.0.1@host.test",
+  "http://127.0.0.1:5000/proxy", "http://127.0.0.1:5000/?q=test"]) {
+  assert.throws(() => createLocalTranslator({ endpoint }), /local LibreTranslate address/);
+}
+
+for (const source of trialLanguages) {
+  const sent = [];
+  const local = createLocalTranslator({ fetchImpl(url, options) {
+    assert.equal(url.origin, "http://127.0.0.1:5000");
+    assert.equal(url.search, "");
+    assert.equal(options.redirect, "error");
+    assert.equal(options.credentials, "omit");
+    assert.equal(options.referrerPolicy, "no-referrer");
+    if (url.pathname === "/languages") {
+      return Response.json(trialLanguages.map(code => ({ code, targets: trialLanguages })));
+    }
+    const body = JSON.parse(options.body);
+    sent.push(body);
+    assert.equal(options.method, "POST");
+    if (url.pathname === "/detect") return Response.json([{ language: source, confidence: 90 }]);
+    assert.equal(url.pathname, "/translate");
+    return Response.json({ translatedText: [sampleTexts[body.target]] });
+  } });
+  assert.equal(await local.supports(trialLanguages), true);
+  assert.equal(await local.supports([...trialLanguages, "ja"]), false);
+  const tasks = trialLanguages.filter(target => target !== source);
+  const query = `${sampleTexts[source]} language:Rust -label:"private staging"`;
+  const plans = await buildSearchQueries(query, { languages: trialLanguages, translateBatch: local.translateBatch });
+  assert.deepEqual(plans, [source, ...tasks].map(language => ({ language,
+    query: `${sampleTexts[language]} language:Rust -label:"private staging"` })));
+  assert.deepEqual(sent, [{ q: sampleTexts[source] }, ...tasks.map(target =>
+    ({ q: [sampleTexts[source]], source, target, format: "text" }))]);
+}
+
+const localFallbackPaths = [];
+const localFallback = createLocalTranslator({ fetchImpl(url) {
+  localFallbackPaths.push(url.pathname);
+  return Response.json([{ language: "en", confidence: 62 }]);
+} });
+assert.deepEqual(await buildSearchQueries(sampleQuery, { languages: trialLanguages,
+  translateBatch: localFallback.translateBatch }), [{ language: undefined, query: sampleQuery }]);
+assert.deepEqual(localFallbackPaths, ["/detect"]);
+
+const localPartial = createLocalTranslator({ fetchImpl(_url, { body }) {
+  const { target } = JSON.parse(body);
+  return target === "zh-Hans" ? new Response(null, { status: 503 }) :
+    Response.json({ translatedText: [sampleTexts.es] });
+} });
+assert.deepEqual(await buildSearchQueries(sampleTexts.en, { source: "en", languages: trialLanguages,
+  translateBatch: localPartial.translateBatch }), [
+  { language: "en", query: sampleTexts.en }, { language: "es", query: sampleTexts.es }
+]);
+
+const ranked = mergeRepositoryResults([
+  { language: "en", items: [{ id: 1 }, { id: 3 }, { id: 1 }, { full_name: "missing/id" }] },
+  { language: "zh-Hans", items: [{ id: 2 }, { id: 3 }] },
+  { language: "es", items: [] }
+]);
+assert.deepEqual(ranked.map(result => result.item.id), [3, 1, 2]);
+assert.deepEqual(ranked[0].matches, [{ language: "en", rank: 2 }, { language: "zh-Hans", rank: 2 }]);
+assert.deepEqual(ranked[1].matches, [{ language: "en", rank: 1 }]);
+
+console.log("Verified query preservation, symmetric language planning, batching, fallback, and repository ranking.");
 
 const repositoryResults = new Map();
 async function searchRepositories(query) {
@@ -181,8 +247,10 @@ async function searchRepositories(query) {
 async function compareRepositories([original, ...supplemental]) {
   const native = await searchRepositories(original.query);
   const nativeIds = new Set(native.items.map(({ id }) => id));
+  const lists = [{ language: original.language, items: native.items }];
   for (const { language, query } of supplemental) {
     const other = await searchRepositories(query);
+    lists.push({ language, items: other.items });
     const added = other.items.filter(({ id }) => !nativeIds.has(id));
     console.log(JSON.stringify({
       source: original.language, target: language, original: original.query, supplemental: query,
@@ -190,6 +258,11 @@ async function compareRepositories([original, ...supplemental]) {
       incomplete: native.incomplete || other.incomplete, addedInTopTen: added.length, added: added.slice(0, 3)
     }));
   }
+  const merged = mergeRepositoryResults(lists);
+  assert.deepEqual(new Set(merged.map(({ item }) => item.id)), new Set(lists.flatMap(({ items }) =>
+    items.map(item => item.id))));
+  console.log(JSON.stringify({ source: original.language, uniqueResults: merged.length,
+    ranked: merged.slice(0, 5).map(({ item, matches }) => ({ repository: item.full_name, matches })) }));
 }
 
 async function queryMyMemory(text, source, target) {
@@ -217,8 +290,16 @@ if (provider) {
   const azure = provider === "azure"
     ? createAzureTranslator({ key: process.env.GHE_AZURE_TRANSLATOR_KEY, region: process.env.GHE_AZURE_TRANSLATOR_REGION })
     : undefined;
+  const local = provider === "local" ? createLocalTranslator({ endpoint: process.env.GHE_LIBRETRANSLATE_URL }) : undefined;
+  const checkedLanguages = bilingualLocal ? ["en", "zh-Hans"] : trialLanguages;
+  if (local && !(await local.supports(checkedLanguages))) {
+    throw new Error(`Local LibreTranslate must support all directions between ${checkedLanguages.join(", ")}.`);
+  }
+  const translateBatch = azure ?? local?.translateBatch;
+  const failures = [];
   for (const [index, sample] of samples.entries()) {
-    for (const [source, text] of Object.entries(sample)) {
+    for (const source of checkedLanguages) {
+      const text = sample[source];
       const start = performance.now();
       let serviceError;
       const observeFailure = translate => async (...values) => {
@@ -229,20 +310,21 @@ if (provider) {
           throw error;
         }
       };
-      const translation = azure
-        ? { translateBatch: observeFailure(azure) }
+      const translation = translateBatch
+        ? { translateBatch: observeFailure(translateBatch) }
         : { source, translate: observeFailure(queryMyMemory) };
       const plans = await buildSearchQueries(text + " in:description stars:>=5", {
-        languages: trialLanguages, ...translation
+        languages: checkedLanguages, ...translation
       });
-      if (serviceError) throw serviceError;
       console.log(JSON.stringify({ provider, source, ms: Math.round(performance.now() - start), plans }));
-      assert.equal(plans[0].language, source, `Expected source language ${source} for ${text}`);
-      assert.deepEqual(new Set(plans.map(plan => plan.language)), new Set(trialLanguages),
-        `All three languages should produce a distinct query for ${text}`);
-      if (index === 0 && args.has("--live")) await compareRepositories(plans);
+      if (serviceError || plans[0].language !== source || plans.length !== checkedLanguages.length) {
+        failures.push({ text, expectedSource: source, available: plans.map(plan => plan.language),
+          error: serviceError?.message });
+      }
+      if (index === 0 && plans.length > 1 && args.has("--live")) await compareRepositories(plans);
     }
   }
+  assert.deepEqual(failures, [], "Expected a correctly detected source and a distinct query for each language.");
 }
 
 if (args.has("--live") && !provider) {
