@@ -3,7 +3,7 @@
     const url = new URL(href);
     const params = url.searchParams;
     if (url.origin !== "https://github.com" || url.pathname !== "/search" ||
-        params.get("type")?.toLowerCase() !== "repositories" ||
+        (params.has("type") && params.get("type").toLowerCase() !== "repositories") ||
         ["p", "page"].some(key => params.has(key) && !/^[1-9]\d{0,2}$/.test(params.get(key)))) return null;
 
     const query = params.get("q");

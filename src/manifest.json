@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "GitHub Essentials",
   "description": "Search GitHub repositories across languages and quickly download releases, files, or folders.",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "permissions": ["storage", "offscreen"],
   "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },
   "host_permissions": [
@@ -18,8 +18,9 @@
     {
       "matches": ["https://github.com/*"],
       "js": ["download/match.js", "download/github-web.js", "download/release-page.js", "download/zip.js",
-        "download/selection.js", "download/page.js", "download/selection-page.js", "search/scope.js", "search/content.js"],
-      "css": ["download/page.css", "download/selection-page.css", "search/page.css"],
+        "download/selection.js", "download/page.js", "download/selection-page.js", "search/scope.js", "search/content.js",
+        "navigation/page.js"],
+      "css": ["download/page.css", "download/selection-page.css", "search/page.css", "navigation/page.css"],
       "run_at": "document_idle"
     }
   ]

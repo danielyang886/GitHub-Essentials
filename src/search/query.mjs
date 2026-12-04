@@ -102,7 +102,8 @@ async function translateSeparately(texts, source, target, translate) {
   return outputs;
 }
 
-export async function buildSearchQueries(query, { source, languages, translate, translateBatch, isKnownTerm }) {
+export async function buildSearchQueries(query, { source, languages, translate, translateBatch, isKnownTerm,
+  onInvalidTranslation }) {
   const queries = [{ language: source, query }];
   const supported = new Set(languages);
   if (supported.size < 2 || (source !== undefined && !supported.has(source))) return queries;
@@ -133,7 +134,10 @@ export async function buildSearchQueries(query, { source, languages, translate, 
     let outputs;
     if (translateBatch) {
       const values = batch?.translations instanceof Map ? batch.translations.get(language) : undefined;
-      if (Array.isArray(values)) outputs = Array.from(values, plainText);
+      if (Array.isArray(values)) {
+        outputs = Array.from(values, plainText);
+        if (outputs.length !== spans.length || outputs.some(output => !output)) onInvalidTranslation?.(language);
+      }
     } else {
       outputs = await translateSeparately(texts, source, language, translate);
     }
@@ -192,7 +196,9 @@ export function groupRepositoryQueries(queries) {
     if (group.length === 1) groups.push(first.query);
     if (group.length > 1) {
       const alternatives = group.map(({ term }) => term.startsWith('"') ? term : '"' + term + '"');
-      groups.push(`${first.prefix}(${alternatives.join(" OR ")})${first.suffix}`);
+      // GitHub can treat parentheses as search text. Shared repository
+      // qualifiers still apply to the whole top-level disjunction.
+      groups.push(first.prefix + alternatives.join(" OR ") + first.suffix);
     }
     group = [];
     length = 0;
@@ -216,14 +222,4 @@ export function groupRepositoryQueries(queries) {
   }
   flush();
   return groups;
-}
-
-export function repositoryQueryGroups(original, supplements) {
-  const separate = groupRepositoryQueries(supplements);
-  const literal = unionTerm(original)?.term.startsWith('"');
-  // An unquoted OR branch can match individual words, so keep the user's
-  // unquoted search intact and use exact alternatives for translated groups.
-  const combined = literal ? groupRepositoryQueries([original, ...supplements]) :
-    [original, ...separate];
-  return { combined, separate };
 }

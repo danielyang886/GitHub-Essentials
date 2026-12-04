@@ -2,6 +2,12 @@ import { packs } from "./packs.mjs";
 
 const directory = "https://moz-fx-translations-data--303e-prod-translations-data.storage.googleapis.com/";
 const cacheName = "ghe-translation-models-v1";
+const aliases = new Map();
+for (const file of Object.values(packs).flat()) {
+  const hash = file[3];
+  if (!aliases.has(hash)) aliases.set(hash, []);
+  aliases.get(hash).push(file);
+}
 
 async function readBytes(stream, size, signal) {
   if (!stream) throw new Error("Translation model file is unavailable.");
@@ -35,13 +41,16 @@ async function decode(compressed, size, hash, signal) {
 async function loadFile(cache, [file, gzipSize, size, hash], signal) {
   signal.throwIfAborted();
   const url = directory + file;
-  const cached = await cache?.match(url).catch(() => undefined);
-  if (cached) {
+  const alternatives = aliases.get(hash);
+  for (const [path, compressedSize] of alternatives) {
+    const cachedUrl = directory + path;
+    const cached = await cache?.match(cachedUrl).catch(() => undefined);
+    if (!cached) continue;
     try {
-      return await decode(await readBytes(cached.body, gzipSize, signal), size, hash, signal);
+      return await decode(await readBytes(cached.body, compressedSize, signal), size, hash, signal);
     } catch {
       signal.throwIfAborted();
-      await cache.delete(url).catch(() => {});
+      await cache.delete(cachedUrl).catch(() => {});
     }
   }
   const response = await fetch(url, {

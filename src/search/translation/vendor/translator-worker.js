@@ -26,9 +26,8 @@ const gemmExports = {
   int8_select_columns_of_b: "int8SelectColumnsOfBFallback"
 };
 
-async function initialize() {
-  const response = await fetch(new URL("bergamot-translator-worker.wasm", self.location));
-  if (!response.ok) throw new Error("Could not load the packaged translation engine");
+async function initialize(compiled) {
+  compiled ||= await WebAssembly.compileStreaming(fetch(new URL("bergamot-translator-worker.wasm", self.location)));
   await new Promise((resolve, reject) => {
     Module = {
       onRuntimeInitialized: resolve,
@@ -38,8 +37,8 @@ async function initialize() {
         for (const [symbol, name] of Object.entries(gemmExports)) {
           gemm[symbol] = (...args) => Module.asm[name](...args);
         }
-        WebAssembly.instantiateStreaming(response, { ...imports, wasm_gemm: gemm })
-          .then(({ instance }) => accept(instance)).catch(reject);
+        WebAssembly.instantiate(compiled, { ...imports, wasm_gemm: gemm })
+          .then(accept).catch(reject);
         return {};
       }
     };
@@ -91,11 +90,11 @@ function translate(service, model, texts) {
   }
 }
 
-self.onmessage = async ({ data: { files, texts } }) => {
+self.onmessage = async ({ data: { files, texts, module } }) => {
   let service;
   let model;
   try {
-    await initialize();
+    await initialize(module);
     model = loadModel(files);
     service = new Module.BlockingService({ cacheSize: 0 });
     self.postMessage({ texts: translate(service, model, texts) });

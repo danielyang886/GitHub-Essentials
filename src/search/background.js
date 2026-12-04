@@ -1,5 +1,5 @@
 import "./scope.js";
-import { buildSearchQueries, repositoryQueryGroups } from "./query.mjs";
+import { buildSearchQueries, groupRepositoryQueries } from "./query.mjs";
 import { querySource } from "./translation/language.mjs";
 import { languages, technicalTerms } from "./translation/terms.mjs";
 
@@ -55,6 +55,7 @@ import { languages, technicalTerms } from "./translation/terms.mjs";
     const job = buildSearchQueries(query, {
       languages,
       isKnownTerm,
+      onInvalidTranslation() { failed = true; },
       async translateBatch({ texts, targets }) {
         const known = technicalTerms(texts);
         if (known) return known;
@@ -67,11 +68,11 @@ import { languages, technicalTerms } from "./translation/terms.mjs";
           failed = true;
         }
       }
-    }).then(([original, ...translated]) => {
+    }).then(([, ...translated]) => {
       if (failed && plans.get(query) === job) plans.delete(query);
       const supplements = translated.map(plan => plan.query);
       return {
-        groups: supplements.length ? repositoryQueryGroups(original.query, supplements) : null,
+        groups: supplements.length ? groupRepositoryQueries(supplements) : null,
         partial: failed
       };
     });

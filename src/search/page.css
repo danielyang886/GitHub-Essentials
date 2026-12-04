@@ -14,7 +14,7 @@
   background: var(--ghe-surface);
 }
 
-[data-ghe-search-replaced] { display: none !important; }
+[data-ghe-search-replaced], [data-ghe-search-waiting] { display: none !important; }
 nav[data-ghe-search-list] { margin-block: 16px; }
 
 .ghe-search-status {

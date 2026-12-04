@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { buildSearchQueries, groupRepositoryQueries, repositoryQueryGroups } from "../src/search/query.mjs";
+import { buildSearchQueries, groupRepositoryQueries } from "../src/search/query.mjs";
 import { repositoryKey, searchOrder } from "../src/search/native-results.mjs";
 import { createMerge, mergedPage, repositoryOrder } from "../src/search/merge.mjs";
 import { createAzureTranslator } from "./azure-translator.mjs";
@@ -347,7 +347,8 @@ for (const [source, [term]] of productTerms) {
     }
   }
 }
-for (const term of ["database backup", "incremental backup", "rate limiter", "cache invalidation", "static site generator",
+for (const term of ["database backup", "machine learning", "machine translation", "incremental backup", "rate limiter",
+  "cache invalidation", "static site generator",
   "event-driven architecture", "password manager", "file manager", "unit testing", "load balancer",
   "command line interface", "dependency injection", "full-text search", "terminal emulator", "syntax highlighting",
   "image compression", "log rotation", "filesystem snapshots"]) {
@@ -363,15 +364,32 @@ for (const term of ["database backup", "incremental backup", "rate limiter", "ca
   }
 }
 assert.deepEqual(groupRepositoryQueries(["task queue language:Go", "任务队列 language:Go"]),
-  ['("task queue" OR "任务队列") language:Go']);
-assert.deepEqual(repositoryQueryGroups("task queue language:Go", ["任务队列 language:Go", "coda di attività language:Go"]),
-  { combined: ["task queue language:Go", '("任务队列" OR "coda di attività") language:Go'],
-    separate: ['("任务队列" OR "coda di attività") language:Go'] });
+  ['"task queue" OR "任务队列" language:Go']);
+assert.deepEqual(groupRepositoryQueries(["language:Python task queue", "language:Python 任务队列"]),
+  ['language:Python "task queue" OR "任务队列"']);
+assert.deepEqual(groupRepositoryQueries(["task queue", "任务队列", '"coda di attività"']),
+  ['"task queue" OR "任务队列" OR "coda di attività"']);
+for (const term of ["数据库备份", "タスクキュー", "aprendizado de máquina"]) {
+  const definition = technicalTerms([term]);
+  for (const [source, [input]] of definition.translations) {
+    const [original, ...translations] = await buildSearchQueries(input, {
+      languages: productLanguages, isKnownTerm, translateBatch: ({ texts }) => technicalTerms(texts)
+    });
+    assert.deepEqual(original, { language: source, query: input });
+    assert.equal(translations.length, 16);
+    const groups = groupRepositoryQueries(translations.map(translation => translation.query));
+    assert.equal(groups.length, 3);
+    assert.ok(groups.every(query => query.startsWith('"') && query.split(" OR ").length <= 6));
+    for (const [target, [translation]] of definition.translations) {
+      if (source !== target) assert.ok(groups.some(query => query.includes('"' + translation + '"')), target);
+    }
+  }
+}
 assert.deepEqual(groupRepositoryQueries(["task queue AND cache", "任务队列 AND 缓存"]),
   ["task queue AND cache", "任务队列 AND 缓存"]);
 assert.deepEqual(groupRepositoryQueries(["Dateisystem-Snapshots in:description stars:>=5",
   "cache CLI in:description stars:>=5", "文件系统快照 in:description stars:>=5"]),
-  ['("Dateisystem-Snapshots" OR "cache CLI" OR "文件系统快照") in:description stars:>=5']);
+  ['"Dateisystem-Snapshots" OR "cache CLI" OR "文件系统快照" in:description stars:>=5']);
 const order = searchOrder(new URL("https://github.com/search?q=queue+sort%3Astars-asc&type=repositories"));
 assert.deepEqual(order, { field: "stars", ascending: true });
 assert.deepEqual(searchOrder(new URL("https://github.com/search?q=%22sort%3Aupdated%22&s=forks&o=desc")),
@@ -400,6 +418,24 @@ const last = await page(3);
 assert.deepEqual(last.rows.map(row => Number(row.id)), [22]);
 assert.equal(last.total, 21);
 assert.equal(last.approximate, false);
+
+loads.length = 0;
+const noMatches = await mergedPage(createMerge(["original", "empty"], "original"), 1,
+  repositoryOrder(order), async (query, page) => {
+    if (query === "empty") return { rows: [], pages: 0, total: 0 };
+    return load(query, page);
+  }, signal);
+assert.deepEqual(loads, [["original", 1]]);
+assert.equal(noMatches.incomplete, false);
+
+const availableMatches = await mergedPage(createMerge(["original", "unavailable", "translated"], "original"), 1,
+  repositoryOrder(order), (query, page) => {
+    if (query === "unavailable") throw new Error("HTTP 429");
+    return load(query, page);
+  }, signal);
+assert.deepEqual(availableMatches.rows.map(row => Number(row.id)), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+assert.equal(availableMatches.incomplete, true);
+assert.equal(availableMatches.approximate, true);
 assert.deepEqual((await page(2)).rows.map(row => Number(row.id)), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
 assert.ok(repositoryOrder({ field: "best-match" })(objectFor(1), objectFor(2)) < 0);
 assert.ok(repositoryOrder({ field: "stars", ascending: false })(objectFor(1), objectFor(2)) > 0);

@@ -97,22 +97,25 @@ export function pageUrl(base, page, query = base.searchParams.get("q")) {
   return url;
 }
 
-export function readResultPage(area, url) {
-  if (!area) return;
-  const { app, list, pagination } = area;
+export function readSearchPayload(app, url) {
   const initialPath = app.getAttribute("initial-path");
   if (!initialPath) return;
-  const initialUrl = new URL(initialPath, url);
-  initialUrl.searchParams.sort();
-  if (initialUrl.href !== url.href) return;
   const script = app.querySelector('script[type="application/json"][data-target="react-app.embeddedData"]');
   if (!script) return;
-  let data;
   try {
-    data = JSON.parse(script.textContent).payload?.blackbirdSearchRoute;
+    const initialUrl = new URL(initialPath, url);
+    initialUrl.searchParams.sort();
+    if (initialUrl.href !== url.href) return;
+    return JSON.parse(script.textContent).payload?.blackbirdSearchRoute;
   } catch {
     return;
   }
+}
+
+export function readResultPage(area, url) {
+  if (!area) return;
+  const { app, list, pagination } = area;
+  const data = readSearchPayload(app, url);
   if (data?.type !== "repositories" || data.errors?.length || !Array.isArray(data.results) ||
       data.results.length > pageSize || !Number.isSafeInteger(data.page) ||
       !Number.isSafeInteger(data.page_count) || !Number.isSafeInteger(data.result_count)) return;

@@ -1,5 +1,5 @@
 import { createMerge, mergedPage, repositoryOrder } from "./merge.mjs";
-import { addLanguageFacets, copyCard, pageUrl, paginationFor, readResultPage, resultArea,
+import { addLanguageFacets, copyCard, pageUrl, paginationFor, readResultPage, readSearchPayload, resultArea,
   searchOrder } from "./native-results.mjs";
 
 const { enabledKey, repositoryQuery } = globalThis.gheSearchScope;
@@ -53,6 +53,7 @@ function restore() {
   clearTimeout(active.waiting);
   for (const node of active.added) node.remove();
   for (const node of active.hidden) node.removeAttribute("data-ghe-search-replaced");
+  active.area.empty?.removeAttribute("data-ghe-search-waiting");
   const nativeList = active.area.list;
   nativeList?.removeAttribute("data-ghe-combined-active");
   if (nativeList?.getAttribute("translate") === "no") {
@@ -72,7 +73,7 @@ function searchStatus(state, text) {
     state.status = status;
     state.added.push(status);
   }
-  state.status.textContent = text;
+  if (state.status.textContent !== text) state.status.textContent = text;
   state.status.hidden = !text;
 }
 
@@ -120,6 +121,10 @@ async function forkCounts(url, rows, order, signal) {
 
 async function getPage(state, query, page, credentials, order) {
   const url = pageUrl(state.original, page, query);
+  if (query !== state.original.searchParams.get("q") && !url.searchParams.has("type")) {
+    url.searchParams.set("type", "repositories");
+    url.searchParams.sort();
+  }
   const signal = state.abort.signal;
   let data;
   if (query === state.original.searchParams.get("q") && page === state.page) {
@@ -214,36 +219,38 @@ function render(state, result) {
 
 async function supplement(state, query) {
   state.message = "Searching across languages…";
-  state.waiting = setTimeout(() => searchStatus(state, state.message), 600);
+  if (state.area.empty) {
+    state.area.empty.setAttribute("data-ghe-search-waiting", "");
+    searchStatus(state, state.message);
+  } else {
+    state.waiting = setTimeout(() => searchStatus(state, state.message), 600);
+  }
   const result = state.session.plan ?? await chrome.runtime.sendMessage({
     type: "ghe-repository-search", href: state.original.href, requestId: state.requestId
   });
-  if (result?.query !== query || !isCurrent(state)) return;
+  if (!isCurrent(state)) return;
+  if (result?.query !== query) throw new Error("Search plan unavailable.");
   state.pending = false;
   if (!result.groups) return result.partial ? "Cross-language results are unavailable for this query." : "";
   state.message = "Searching across languages…";
   if (state.status) searchStatus(state, state.message);
-  const incomplete = result.partial ? "Some languages could not be searched." : "";
+  let incomplete = result.partial ? "Some languages could not be searched." : "";
   state.session.plan = result;
   const signedIn = Boolean(document.querySelector('meta[name="user-login"]')?.content);
-  const queries = signedIn ? [query, ...result.groups.separate] : result.groups.combined;
+  const queries = [query, ...result.groups];
   const order = searchOrder(state.original);
   const load = (value, page, mergeOrder) =>
     getPage(state, value, page, signedIn && value === query ? "same-origin" : "omit", mergeOrder);
 
-  let output;
-  if (queries.length === 1) {
-    output = await load(queries[0], state.page);
-  } else {
-    const compare = repositoryOrder(order);
-    if (!compare) return;
-    state.session.merge ||= createMerge(queries);
-    output = await mergedPage(state.session.merge, state.page, compare,
-      (value, page) => load(value, page, order), state.abort.signal);
-    if (queries.includes(query) &&
-        state.session.merge.streams.every(stream => stream.query === query || stream.total === 0)) return incomplete;
-  }
-  if (output && (output.rows.length || !state.area.list) && isCurrent(state)) render(state, output);
+  const compare = repositoryOrder(order);
+  if (!compare) return "Cross-language results are unavailable for this sort.";
+  state.session.merge ||= createMerge(queries, query);
+  const output = await mergedPage(state.session.merge, state.page, compare,
+    (value, page) => load(value, page, order), state.abort.signal);
+  if (output.incomplete) incomplete = Date.now() < retryAt ?
+    "GitHub is limiting additional searches." : "Some languages could not be searched.";
+  if (output.rows.length && state.session.merge.streams.some(stream => stream.optional && stream.total > 0) &&
+      isCurrent(state)) render(state, output);
   return incomplete;
 }
 
@@ -252,7 +259,9 @@ function sync() {
   const original = new URL(location.href);
   const query = enabled && repositoryQuery(original);
   const area = query && resultArea(document);
-  if (!area) {
+  const page = Number(original.searchParams.get("p") || original.searchParams.get("page") || "1");
+  if (!area || (!original.searchParams.has("type") &&
+      readSearchPayload(area.app, pageUrl(original, page))?.type !== "repositories")) {
     restore();
     if (!enabled) session = undefined;
     return;
@@ -263,7 +272,6 @@ function sync() {
   const row = list?.firstElementChild;
   if (active?.original.href === original.href && active.slot === slot && active.row === row) return;
   restore();
-  const page = Number(original.searchParams.get("p") || original.searchParams.get("page") || "1");
   const key = pageUrl(original, 1).href;
   if (session?.key !== key) session = { key };
   const state = active = {
@@ -274,10 +282,14 @@ function sync() {
   function settled(message) {
     clearTimeout(state.waiting);
     state.pending = false;
+    if (!isCurrent(state)) return;
+    if (!message || state.area.empty?.hasAttribute("data-ghe-search-replaced")) {
+      state.area.empty?.removeAttribute("data-ghe-search-waiting");
+    }
     if (message || state.status) searchStatus(state, message || "");
   }
   void supplement(state, query).then(settled, () => settled(Date.now() < retryAt ?
-    "GitHub is limiting additional searches. Showing the original results." : "Cross-language results are temporarily unavailable."));
+    "GitHub is limiting additional searches." : "Cross-language results are temporarily unavailable."));
 }
 
 function scheduleSync() {

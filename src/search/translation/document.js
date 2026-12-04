@@ -1,11 +1,22 @@
 import { bilingualScript, supportedLanguage } from "./language.mjs";
 import { modelFiles } from "./model-cache.mjs";
+import { technicalTerms } from "./terms.mjs";
 
 let queue = Promise.resolve();
 let cancellation = new AbortController();
 const jobs = new Map();
+let engine;
 
-function runWorker(files, texts, signal) {
+function compiledEngine() {
+  engine ||= WebAssembly.compileStreaming(fetch("./vendor/bergamot-translator-worker.wasm"))
+    .catch(error => {
+      engine = undefined;
+      throw error;
+    });
+  return engine;
+}
+
+function runWorker(files, texts, module, signal) {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const worker = new Worker("./vendor/translator-worker.js");
@@ -26,7 +37,7 @@ function runWorker(files, texts, signal) {
     };
     worker.onerror = () => finish(reject, new Error("Translation worker failed."));
     worker.onmessageerror = () => finish(reject, new Error("Invalid translation response."));
-    worker.postMessage({ files, texts }, files);
+    worker.postMessage({ files, texts, module }, files);
   });
 }
 
@@ -47,8 +58,8 @@ async function translatePair(source, target, texts, signal) {
   const ready = await browserTranslation(source, target, texts, signal).catch(() => undefined);
   if (ready) return ready;
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(75000)]);
-  const files = await modelFiles(source, target, timeout);
-  return runWorker(files, texts, signal);
+  const [files, module] = await Promise.all([modelFiles(source, target, timeout), compiledEngine()]);
+  return runWorker(files, texts, module, signal);
 }
 
 async function detectSource(fallback, texts, targets) {
@@ -76,6 +87,15 @@ async function translate(fallback, texts, targets, signal, notify) {
   notify(0);
   const english = source === "en" ? texts : await translatePair(source, "en", texts, signal);
   const translations = new Map(source === "en" ? [] : [["en", english]]);
+  // The remaining models would all receive this same English text.
+  const glossary = technicalTerms(english);
+  if (glossary?.source === "en") {
+    for (const target of targets) {
+      if (target !== source && target !== "en") translations.set(target, glossary.translations.get(target));
+    }
+    notify(translations.size);
+    return { translation: { source, entries: [...translations] } };
+  }
   if (translations.size) notify(translations.size);
   const pending = targets.filter(target => target !== "en" && target !== source);
 

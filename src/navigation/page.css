@@ -1,0 +1,26 @@
+#ghe-history-navigation {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  justify-self: start;
+  flex: none;
+  gap: 4px;
+  margin-inline: 6px;
+}
+
+#ghe-history-navigation button {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  place-items: center;
+}
+
+#ghe-history-navigation svg { fill: currentColor; }
+
+#ghe-history-navigation button:disabled {
+  color: var(--fgColor-muted);
+  background: var(--ghe-surface);
+  border-color: var(--borderColor-muted);
+  cursor: default;
+}

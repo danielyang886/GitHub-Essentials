@@ -23,9 +23,9 @@ export function repositoryOrder({ field, ascending }) {
   };
 }
 
-export function createMerge(queries) {
+export function createMerge(queries, original) {
   return {
-    streams: queries.map(query => ({ query, page: 1, rows: [] })),
+    streams: queries.map(query => ({ query, optional: original !== undefined && query !== original, page: 1, rows: [] })),
     items: [], ids: new Set(), keys: new Set(), languageGroups: []
   };
 }
@@ -41,9 +41,18 @@ export async function mergedPage(merge, page, compare, load, signal) {
     let best;
     for (const stream of merge.streams) {
       if (!stream.rows.length && stream.page) {
-        const result = await load(stream.query, stream.page);
+        let result;
+        try {
+          result = await load(stream.query, stream.page);
+          if (!result) throw new Error("GitHub search page unavailable.");
+        } catch (error) {
+          signal.throwIfAborted();
+          if (!stream.optional) throw error;
+          merge.incomplete = true;
+          stream.page = 0;
+          continue;
+        }
         signal.throwIfAborted();
-        if (!result) throw new Error("GitHub search page unavailable.");
         if (stream.page === 1) {
           stream.total = result.total;
           if (result.languageGroup) merge.languageGroups.push(result.languageGroup);
@@ -56,6 +65,8 @@ export async function mergedPage(merge, page, compare, load, signal) {
       }
       if (stream.rows.length && (!best || compare(stream.rows[0], best.rows[0]) < 0)) best = stream;
     }
+    if (merge.streams.every(stream => !stream.optional || !stream.total) &&
+        merge.streams.some(stream => stream.optional)) break;
     if (!best) break;
     const row = best.rows.shift();
     if (merge.ids.has(row.id) || merge.keys.has(row.key)) continue;
@@ -70,7 +81,8 @@ export async function mergedPage(merge, page, compare, load, signal) {
     rows: merge.items.slice(end - pageSize, end),
     pages: Math.ceil(available / pageSize),
     total: Math.max(merge.items.length, ...merge.streams.map(stream => stream.total || 0)),
-    approximate: remaining,
+    approximate: remaining || Boolean(merge.incomplete),
+    incomplete: Boolean(merge.incomplete),
     listClass: merge.listClass,
     pagination: merge.pagination,
     languageGroups: merge.languageGroups
