@@ -17,11 +17,22 @@ const concepts = [
   "unit testing|单元测试|pruebas unitarias|testes unitários|модульное тестирование|単体テスト|단위 테스트|Komponententests|tests unitaires|pengujian unit|इकाई परीक्षण|اختبار الوحدة|test unitari|birim testi|kiểm thử đơn vị|การทดสอบหน่วย|testy jednostkowe",
   "load balancer|负载均衡器|balanceador de carga|balanceador de carga|балансировщик нагрузки|ロードバランサー|로드 밸런서|Lastverteiler|répartiteur de charge|penyeimbang beban|लोड बैलेंसर|موازن الحمل|bilanciatore di carico|yük dengeleyici|bộ cân bằng tải|ตัวกระจายภาระงาน|moduł równoważenia obciążenia",
   "command line interface|命令行界面|interfaz de línea de comandos|interface de linha de comando|интерфейс командной строки|コマンドラインインターフェース|명령줄 인터페이스|Kommandozeilenschnittstelle|interface en ligne de commande|antarmuka baris perintah|कमांड लाइन इंटरफ़ेस|واجهة سطر الأوامر|interfaccia a riga di comando|komut satırı arayüzü|giao diện dòng lệnh|ส่วนติดต่อบรรทัดคำสั่ง|interfejs wiersza poleceń",
-  "dependency injection|依赖注入|inyección de dependencias|injeção de dependências|внедрение зависимостей|依存性の注入|의존성 주입|Abhängigkeitsinjektion|injection de dépendances|injeksi dependensi|निर्भरता इंजेक्शन|حقن التبعيات|iniezione delle dipendenze|bağımlılık enjeksiyonu|tiêm phụ thuộc|การฉีดการพึ่งพา|wstrzykiwanie zależności"
+  "dependency injection|依赖注入|inyección de dependencias|injeção de dependências|внедрение зависимостей|依存性の注入|의존성 주입|Abhängigkeitsinjektion|injection de dépendances|injeksi dependensi|निर्भरता इंजेक्शन|حقن التبعيات|iniezione delle dipendenze|bağımlılık enjeksiyonu|tiêm phụ thuộc|การฉีดการพึ่งพา|wstrzykiwanie zależności",
+  "full-text search|全文搜索|búsqueda de texto completo|busca de texto completo|полнотекстовый поиск|全文検索|전문 검색|Volltextsuche|recherche en texte intégral|pencarian teks lengkap|पूर्ण पाठ खोज|البحث في النص الكامل|ricerca a testo completo|tam metin arama|tìm kiếm toàn văn|การค้นหาข้อความแบบเต็ม|wyszukiwanie pełnotekstowe",
+  "terminal emulator|终端模拟器|emulador de terminal|emulador de terminal|эмулятор терминала|端末エミュレーター|터미널 에뮬레이터|Terminalemulator|émulateur de terminal|emulator terminal|टर्मिनल एमुलेटर|محاكي طرفية|emulatore di terminale|terminal emülatörü|trình giả lập thiết bị đầu cuối|โปรแกรมจำลองเทอร์มินัล|emulator terminala",
+  "package manager|包管理器|gestor de paquetes|gerenciador de pacotes|менеджер пакетов|パッケージマネージャー|패키지 관리자|Paketmanager|gestionnaire de paquets|pengelola paket|पैकेज प्रबंधक|مدير الحزم|gestore di pacchetti|paket yöneticisi|trình quản lý gói|ตัวจัดการแพ็กเกจ|menedżer pakietów",
+  "syntax highlighting|语法高亮|resaltado de sintaxis|realce de sintaxe|подсветка синтаксиса|シンタックスハイライト|구문 강조|Syntaxhervorhebung|coloration syntaxique|penyorotan sintaks|सिंटैक्स हाइलाइटिंग|تمييز بناء الجملة|evidenziazione della sintassi|sözdizimi vurgulama|tô sáng cú pháp|การเน้นไวยากรณ์|podświetlanie składni",
+  "image compression|图像压缩|compresión de imágenes|compressão de imagens|сжатие изображений|画像圧縮|이미지 압축|Bildkompression|compression d’image|kompresi gambar|छवि संपीड़न|ضغط الصور|compressione delle immagini|görüntü sıkıştırma|nén hình ảnh|การบีบอัดรูปภาพ|kompresja obrazów",
+  "log rotation|日志轮转|rotación de registros|rotação de logs|ротация логов|ログローテーション|로그 로테이션|Log-Rotation|rotation des journaux|rotasi log|लॉग रोटेशन|تدوير السجلات|rotazione dei log|günlük döndürme|xoay vòng nhật ký|การหมุนเวียนบันทึก|rotacja logów",
+  "filesystem snapshots|文件系统快照|instantáneas del sistema de archivos|instantâneos do sistema de arquivos|снимки файловой системы|ファイルシステムのスナップショット|파일시스템 스냅샷|Dateisystem-Snapshots|instantanés du système de fichiers|snapshot sistem berkas|फ़ाइल सिस्टम स्नैपशॉट|لقطات نظام الملفات|istantanee del file system|dosya sistemi anlık görüntüleri|ảnh chụp hệ thống tệp|สแนปช็อตระบบไฟล์|migawki systemu plików"
 ].map(row => row.split("|"));
 
+function exactKey(text) {
+  return text.normalize("NFC").trim().toLowerCase().replace(/\s+/gu, " ");
+}
+
 function termKey(text) {
-  return text.normalize("NFC").trim().toLowerCase().replace(/[-‐‑\s]+/gu, " ");
+  return exactKey(text).replace(/[-‐‑\s]+/gu, " ");
 }
 
 const termIndex = new Map();
@@ -38,7 +49,9 @@ export function technicalTerms(texts) {
   if (!texts.length) return;
   const matches = texts.map(text => termIndex.get(termKey(text)));
   if (matches.some(match => !match)) return;
-  const source = [...matches[0].sources].find(language => matches.every(match => match.sources.has(language)));
+  const candidates = [...matches[0].sources].filter(language => matches.every(match => match.sources.has(language)));
+  const source = candidates.find(language => matches.every(({ terms }, index) =>
+    exactKey(terms[languages.indexOf(language)]) === exactKey(texts[index]))) || candidates[0];
   if (!source) return;
   return {
     source,

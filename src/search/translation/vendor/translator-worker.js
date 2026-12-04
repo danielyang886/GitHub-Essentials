@@ -26,20 +26,6 @@ const gemmExports = {
   int8_select_columns_of_b: "int8SelectColumnsOfBFallback"
 };
 
-const modelFiles = {
-  "en-zh": [
-    "model.enzh.intgemm.alphas.bin.gz",
-    "lex.50.50.enzh.s2t.bin.gz",
-    "srcvocab.enzh.spm.gz",
-    "trgvocab.enzh.spm.gz"
-  ],
-  "zh-en": [
-    "model.zhen.intgemm.alphas.bin.gz",
-    "lex.50.50.zhen.s2t.bin.gz",
-    "vocab.zhen.spm.gz"
-  ]
-};
-
 async function initialize() {
   const response = await fetch(new URL("bergamot-translator-worker.wasm", self.location));
   if (!response.ok) throw new Error("Could not load the packaged translation engine");
@@ -61,17 +47,11 @@ async function initialize() {
   });
 }
 
-async function loadModel(direction) {
-  const files = modelFiles[direction];
-  if (!files) throw new Error("Unsupported translation direction");
+function loadModel(files) {
   const handles = [];
   const list = new Module.AlignedMemoryList();
   try {
-    for (const [index, file] of files.entries()) {
-      const response = await fetch(`models/${direction}/${file}`);
-      if (!response.ok || !response.body) throw new Error("Could not load the packaged translation model");
-      const stream = response.body.pipeThrough(new DecompressionStream("gzip"));
-      const buffer = await new Response(stream).arrayBuffer();
+    for (const [index, buffer] of files.entries()) {
       const handle = new Module.AlignedMemory(buffer.byteLength, index === 0 ? 256 : 64);
       handles.push(handle);
       handle.getByteArrayView().set(new Uint8Array(buffer));
@@ -111,12 +91,12 @@ function translate(service, model, texts) {
   }
 }
 
-self.onmessage = async ({ data: { direction, texts } }) => {
+self.onmessage = async ({ data: { files, texts } }) => {
   let service;
   let model;
   try {
     await initialize();
-    model = await loadModel(direction);
+    model = loadModel(files);
     service = new Module.BlockingService({ cacheSize: 0 });
     self.postMessage({ texts: translate(service, model, texts) });
   } catch (error) {

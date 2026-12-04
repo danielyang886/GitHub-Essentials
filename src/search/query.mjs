@@ -21,6 +21,11 @@ function isCompoundWord(token) {
   return parts.length > 1 && !/.[A-Z]/.test(token) && parts.every(isPlainWord);
 }
 
+function isRepositoryQualifier(token) {
+  const qualifier = QUALIFIER.exec(token)?.[1].toLowerCase();
+  return REPOSITORY_QUALIFIERS.has(qualifier) || qualifier?.startsWith("props.");
+}
+
 // A contiguous token can include a quoted qualifier value with spaces.
 function findTextSpans(query, isKnownTerm) {
   const spans = [];
@@ -36,8 +41,7 @@ function findTextSpans(query, isKnownTerm) {
     // grouping and code-style literals to GitHub's original search.
     const unquoted = token.replace(QUOTED, "");
     if (/^-?\//.test(unquoted) || /[()\x60]/.test(unquoted)) return [];
-    const qualifier = QUALIFIER.exec(token)?.[1].toLowerCase();
-    if (!REPOSITORY_QUALIFIERS.has(qualifier) && !qualifier?.startsWith("props.")) {
+    if (!isRepositoryQualifier(token)) {
       termCount++;
       if (termCount === 1) onlyTerm = { token, index };
     }
@@ -151,63 +155,75 @@ export async function buildSearchQueries(query, { source, languages, translate, 
   return queries;
 }
 
-function unionTerm(query, isKnownTerm) {
-  const spans = findTextSpans(query, isKnownTerm);
-  if (spans.length !== 1) return;
-  let [{ start, end }] = spans;
-  if (query[start - 1] === '"' && query[end] === '"') {
-    start--;
-    end++;
+function unionTerm(query) {
+  let cursor = 0;
+  let start;
+  let end;
+  let afterTerm = false;
+  let quoted = false;
+  for (const { 0: token, index } of query.matchAll(tokens)) {
+    if (query.slice(cursor, index).trim()) return;
+    cursor = index + token.length;
+    if (isRepositoryQualifier(token)) {
+      afterTerm ||= start !== undefined;
+      continue;
+    }
+    if (afterTerm || quoted) return;
+    const literal = token.startsWith('"') && token.endsWith('"');
+    if (literal && start !== undefined) return;
+    const words = literal ? token.slice(1, -1).split(/\s+/u) : [token];
+    if (words.some(word => !TRANSLATED_WORD.test(word) || OPERATOR.test(word))) return;
+    quoted = literal;
+    start ??= index;
+    end = cursor;
   }
-  const prefix = query.slice(0, start);
-  const suffix = query.slice(end);
-  const outside = `${prefix} ${suffix}`;
-  const filters = [...outside.matchAll(tokens)].map(([token]) => token);
-  if (filters.some(token => {
-    const qualifier = QUALIFIER.exec(token)?.[1].toLowerCase();
-    return !REPOSITORY_QUALIFIERS.has(qualifier) && !qualifier?.startsWith("props.");
-  })) return;
-  return { prefix, term: query.slice(start, end), suffix };
+  if (start === undefined || query.slice(cursor).trim()) return;
+  return { prefix: query.slice(0, start), term: query.slice(start, end), suffix: query.slice(end) };
 }
 
 // GitHub repository search accepts at most five Boolean operators per query.
 // Keep shared qualifiers outside the disjunction and leave complex expressions intact.
-export function groupRepositoryQueries(queries, isKnownTerm) {
-  const parts = queries.map(query => unionTerm(query, isKnownTerm));
-  const first = parts[0];
-  if (!first || parts.some(part => !part || part.prefix !== first.prefix || part.suffix !== first.suffix)) {
-    return queries;
-  }
-
-  function format(group) {
-    if (group.length === 1) return group[0].query;
-    const body = group.map(({ term }) => term.startsWith('"') ? term : '"' + term + '"').join(" OR ");
-    return `${first.prefix}(${body})${first.suffix}`;
-  }
-
+export function groupRepositoryQueries(queries) {
   const groups = [];
   let group = [];
   let length = 0;
-  for (const [index, { term }] of parts.entries()) {
-    const size = Array.from(term).length + (term.startsWith('"') ? 0 : 2);
-    if (group.length === 6 || length + size > 250) {
-      if (group.length) groups.push(format(group));
-      group = [];
-      length = 0;
+  function flush() {
+    const first = group[0];
+    if (group.length === 1) groups.push(first.query);
+    if (group.length > 1) {
+      const alternatives = group.map(({ term }) => term.startsWith('"') ? term : '"' + term + '"');
+      groups.push(`${first.prefix}(${alternatives.join(" OR ")})${first.suffix}`);
     }
-    group.push({ query: queries[index], term });
+    group = [];
+    length = 0;
+  }
+
+  for (const query of queries) {
+    const part = unionTerm(query);
+    if (!part) {
+      flush();
+      groups.push(query);
+      continue;
+    }
+    const { term, prefix, suffix } = part;
+    const size = Array.from(term).length + (term.startsWith('"') ? 0 : 2);
+    if (group.length && (group.length === 6 || length + size > 250 ||
+        group[0].prefix !== prefix || group[0].suffix !== suffix)) {
+      flush();
+    }
+    group.push({ query, term, prefix, suffix });
     length += size;
   }
-  if (group.length) groups.push(format(group));
+  flush();
   return groups;
 }
 
-export function repositoryQueryGroups(original, supplements, isKnownTerm) {
-  const separate = groupRepositoryQueries(supplements, isKnownTerm);
-  const literal = unionTerm(original, isKnownTerm)?.term.startsWith('"');
+export function repositoryQueryGroups(original, supplements) {
+  const separate = groupRepositoryQueries(supplements);
+  const literal = unionTerm(original)?.term.startsWith('"');
   // An unquoted OR branch can match individual words, so keep the user's
   // unquoted search intact and use exact alternatives for translated groups.
-  const combined = literal ? groupRepositoryQueries([original, ...supplements], isKnownTerm) :
+  const combined = literal ? groupRepositoryQueries([original, ...supplements]) :
     [original, ...separate];
   return { combined, separate };
 }

@@ -1,14 +1,21 @@
 import { bilingualScript, supportedLanguage } from "./language.mjs";
+import { modelFiles } from "./model-cache.mjs";
 
 let queue = Promise.resolve();
+let cancellation = new AbortController();
+const jobs = new Map();
 
-function runWorker(direction, texts) {
+function runWorker(files, texts, signal) {
+  signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const worker = new Worker("./vendor/translator-worker.js");
     const timeout = setTimeout(() => finish(reject, new Error("Translation timed out.")), 20000);
+    const abort = () => finish(reject, signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
 
     function finish(callback, result) {
       clearTimeout(timeout);
+      signal.removeEventListener("abort", abort);
       worker.terminate();
       callback(result);
     }
@@ -19,21 +26,29 @@ function runWorker(direction, texts) {
     };
     worker.onerror = () => finish(reject, new Error("Translation worker failed."));
     worker.onmessageerror = () => finish(reject, new Error("Invalid translation response."));
-    worker.postMessage({ direction, texts });
+    worker.postMessage({ files, texts }, files);
   });
 }
 
-async function browserTranslation(sourceLanguage, targetLanguage, texts) {
+async function browserTranslation(sourceLanguage, targetLanguage, texts, requestSignal) {
   const translator = globalThis.Translator;
   const options = { sourceLanguage, targetLanguage };
   if (!translator || await translator.availability(options) !== "available") return;
-  const signal = AbortSignal.timeout(3500);
+  const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(3500)]);
   const session = await translator.create({ ...options, signal });
   try {
     return await Promise.all(texts.map(text => session.translate(text, { signal })));
   } finally {
     session.destroy();
   }
+}
+
+async function translatePair(source, target, texts, signal) {
+  const ready = await browserTranslation(source, target, texts, signal).catch(() => undefined);
+  if (ready) return ready;
+  const timeout = AbortSignal.any([signal, AbortSignal.timeout(75000)]);
+  const files = await modelFiles(source, target, timeout);
+  return runWorker(files, texts, signal);
 }
 
 async function detectSource(fallback, texts, targets) {
@@ -50,41 +65,68 @@ async function detectSource(fallback, texts, targets) {
     } finally {
       detector.destroy();
     }
-  } catch { /* The bundled translation path can still use the browser's language hint. */ }
+  } catch { /* The local translator can still use the browser's language hint. */ }
   return fallback;
 }
 
-async function translate(fallback, texts, targets) {
+async function translate(fallback, texts, targets, signal, notify) {
+  signal.throwIfAborted();
   const source = await detectSource(fallback, texts, targets);
-  if (!source) return {};
-  let english;
-  const toEnglish = () => english ||= source === "zh-Hans" ? runWorker("zh-en", texts) :
-    browserTranslation(source, "en", texts);
-  const translations = await Promise.all(targets.filter(target => target !== source).map(async target => {
-    try {
-      const bundled = (source === "en" && target === "zh-Hans") || (source === "zh-Hans" && target === "en");
-      let output = target === "en" ? await toEnglish() :
-        bundled ? await runWorker("en-zh", texts) : await browserTranslation(source, target, texts);
-      if (!output && source !== "en" && target !== "en") {
-        const pivot = await toEnglish();
-        if (pivot) output = target === "zh-Hans" ? await runWorker("en-zh", pivot) :
-          await browserTranslation("en", target, pivot);
-      }
-      const checkScript = bundled || target === "zh-Hans";
-      if (output && (!checkScript || bilingualScript(output.join(" ")) === target)) {
-        return [target, output];
-      }
-    } catch {
-      // Keep translations from the other language pairs.
+  if (!source) return { failed: true };
+  notify(0);
+  const english = source === "en" ? texts : await translatePair(source, "en", texts, signal);
+  const translations = new Map(source === "en" ? [] : [["en", english]]);
+  if (translations.size) notify(translations.size);
+  const pending = targets.filter(target => target !== "en" && target !== source);
+
+  async function nextPairs() {
+    while (pending.length && !signal.aborted) {
+      const target = pending.shift();
+      try {
+        const output = await translatePair("en", target, english, signal);
+        if (target !== "zh-Hans" || bilingualScript(output.join(" ")) === target) {
+          translations.set(target, output);
+          notify(translations.size);
+        }
+      } catch { /* Keep the other language pairs available. */ }
     }
-  }));
-  return { translation: { source, entries: translations.filter(Boolean) } };
+  }
+
+  await Promise.all(Array.from({ length: 4 }, nextPairs));
+  signal.throwIfAborted();
+  return { translation: { source, entries: targets.filter(target => translations.has(target))
+    .map(target => [target, translations.get(target)]) } };
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (message?.type !== "ghe-translate-on-device" || sender.id !== chrome.runtime.id || sender.tab) return false;
-  const job = queue.then(() => translate(message.source, message.texts, message.targets));
-  queue = job.then(() => {}, () => {});
+  if (sender.id !== chrome.runtime.id || sender.tab || !message) return false;
+  if (message.type === "ghe-cancel-translation") {
+    cancellation.abort();
+    cancellation = new AbortController();
+    jobs.clear();
+    return false;
+  }
+  if (message.type !== "ghe-translate-on-device") return false;
+  const key = JSON.stringify([message.source, message.texts, message.targets]);
+  let job = jobs.get(key);
+  if (!job) {
+    const signal = cancellation.signal;
+    const notify = ready => {
+      if (!message.progress || signal.aborted) return;
+      void chrome.runtime.sendMessage({ type: "ghe-translation-progress", ...message.progress,
+        ready, total: message.targets.length - 1 }).catch(() => {});
+    };
+    job = queue.then(() => translate(message.source, message.texts, message.targets, signal, notify));
+    queue = job.then(() => {}, () => {});
+    jobs.set(key, job);
+    function discard() {
+      if (jobs.get(key) === job) jobs.delete(key);
+    }
+    job.then(result => {
+      if (result.translation?.entries.length !== message.targets.length - 1) discard();
+      if (jobs.size > 16) jobs.delete(jobs.keys().next().value);
+    }, discard);
+  }
   job.then(reply, () => reply({ failed: true }));
   return true;
 });

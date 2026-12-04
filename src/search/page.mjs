@@ -50,6 +50,7 @@ toggle.addEventListener("click", async event => {
 function restore() {
   if (!active) return;
   active.abort.abort();
+  clearTimeout(active.waiting);
   for (const node of active.added) node.remove();
   for (const node of active.hidden) node.removeAttribute("data-ghe-search-replaced");
   const nativeList = active.area.list;
@@ -59,6 +60,20 @@ function restore() {
     else nativeList.setAttribute("translate", active.previousTranslate);
   }
   active = undefined;
+}
+
+function searchStatus(state, text) {
+  if (!isCurrent(state)) return;
+  if (!state.status) {
+    const status = document.createElement("p");
+    status.className = "ghe-search-status";
+    status.setAttribute("role", "status");
+    state.slot.before(status);
+    state.status = status;
+    state.added.push(status);
+  }
+  state.status.textContent = text;
+  state.status.hidden = !text;
 }
 
 function isCurrent(state) {
@@ -198,8 +213,18 @@ function render(state, result) {
 }
 
 async function supplement(state, query) {
-  const result = await chrome.runtime.sendMessage({ type: "ghe-repository-search", href: state.original.href });
-  if (result?.query !== query || !result.groups || !isCurrent(state)) return;
+  state.message = "Searching across languages…";
+  state.waiting = setTimeout(() => searchStatus(state, state.message), 600);
+  const result = state.session.plan ?? await chrome.runtime.sendMessage({
+    type: "ghe-repository-search", href: state.original.href, requestId: state.requestId
+  });
+  if (result?.query !== query || !isCurrent(state)) return;
+  state.pending = false;
+  if (!result.groups) return result.partial ? "Cross-language results are unavailable for this query." : "";
+  state.message = "Searching across languages…";
+  if (state.status) searchStatus(state, state.message);
+  const incomplete = result.partial ? "Some languages could not be searched." : "";
+  state.session.plan = result;
   const signedIn = Boolean(document.querySelector('meta[name="user-login"]')?.content);
   const queries = signedIn ? [query, ...result.groups.separate] : result.groups.combined;
   const order = searchOrder(state.original);
@@ -216,9 +241,10 @@ async function supplement(state, query) {
     output = await mergedPage(state.session.merge, state.page, compare,
       (value, page) => load(value, page, order), state.abort.signal);
     if (queries.includes(query) &&
-        state.session.merge.streams.every(stream => stream.query === query || stream.total === 0)) return;
+        state.session.merge.streams.every(stream => stream.query === query || stream.total === 0)) return incomplete;
   }
   if (output && (output.rows.length || !state.area.list) && isCurrent(state)) render(state, output);
+  return incomplete;
 }
 
 function sync() {
@@ -240,12 +266,18 @@ function sync() {
   const page = Number(original.searchParams.get("p") || original.searchParams.get("page") || "1");
   const key = pageUrl(original, 1).href;
   if (session?.key !== key) session = { key };
-  active = {
+  const state = active = {
     session, area, slot, row, original, page, abort: new AbortController(), added: [], hidden: [],
-    previousTranslate: list?.getAttribute("translate")
+    previousTranslate: list?.getAttribute("translate"), requestId: crypto.randomUUID(), pending: true
   };
   list?.setAttribute("translate", "no");
-  void supplement(active, query).catch(() => {});
+  function settled(message) {
+    clearTimeout(state.waiting);
+    state.pending = false;
+    if (message || state.status) searchStatus(state, message || "");
+  }
+  void supplement(state, query).then(settled, () => settled(Date.now() < retryAt ?
+    "GitHub is limiting additional searches. Showing the original results." : "Cross-language results are temporarily unavailable."));
 }
 
 function scheduleSync() {
@@ -262,6 +294,13 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (!(enabledKey in changes)) return;
   enabled = changes[enabledKey].newValue === true;
   scheduleSync();
+});
+chrome.runtime.onMessage.addListener((message, sender) => {
+  const state = active;
+  if (sender.id !== chrome.runtime.id || message?.type !== "ghe-translation-progress" ||
+      !state?.pending || message.requestId !== state.requestId || !isCurrent(state)) return;
+  state.message = "Preparing local translations… " + message.ready + " of " + message.total + " ready";
+  if (state.status) searchStatus(state, state.message);
 });
 const prefs = await chrome.storage.local.get([enabledKey, retryKey]);
 enabled = prefs[enabledKey] === true;

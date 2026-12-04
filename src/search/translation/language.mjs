@@ -6,6 +6,7 @@ const scripts = new Map([
 const han = /\p{sc=Han}/u;
 const latin = /\p{sc=Latin}/u;
 const shortEnglish = /^[a-z\s'’\-‐‑]+$/i;
+const indonesianHints = new Set(["jv", "ms", "su"]);
 
 export function supportedLanguage(candidate, languages) {
   const language = /^zh(?:-CN|-Hans)?$/i.test(candidate) ? "zh-Hans" : candidate;
@@ -31,5 +32,8 @@ export async function querySource(texts, languages, detectLanguage) {
   // An unambiguous browser hint can help on longer or accented Latin phrases.
   if (candidate && first.percentage >= 95 && latin.test(text) &&
       (text.trim().split(/\s+/u).length >= 3 || !shortEnglish.test(text))) return candidate;
+  // The browser sometimes assigns short Indonesian queries to neighbouring languages.
+  if (first?.percentage >= 95 && indonesianHints.has(first.language) && languages.includes("id") &&
+      text.trim().split(/\s+/u).length >= 3) return "id";
   if (shortEnglish.test(text)) return "en";
 }

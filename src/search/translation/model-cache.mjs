@@ -1,0 +1,62 @@
+import { packs } from "./packs.mjs";
+
+const directory = "https://moz-fx-translations-data--303e-prod-translations-data.storage.googleapis.com/";
+const cacheName = "ghe-translation-models-v1";
+
+async function readBytes(stream, size, signal) {
+  if (!stream) throw new Error("Translation model file is unavailable.");
+  const reader = stream.getReader();
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  try {
+    while (true) {
+      signal.throwIfAborted();
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes.set(value, offset);
+      offset += value.byteLength;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  if (offset !== size) throw new Error("Translation model has the wrong size.");
+  return bytes;
+}
+
+async function decode(compressed, size, hash, signal) {
+  const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"));
+  const bytes = await readBytes(stream, size, signal);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  if (hex !== hash) throw new Error("Translation model failed its integrity check.");
+  return bytes.buffer;
+}
+
+async function loadFile(cache, [file, gzipSize, size, hash], signal) {
+  signal.throwIfAborted();
+  const url = directory + file;
+  const cached = await cache?.match(url).catch(() => undefined);
+  if (cached) {
+    try {
+      return await decode(await readBytes(cached.body, gzipSize, signal), size, hash, signal);
+    } catch {
+      signal.throwIfAborted();
+      await cache.delete(url).catch(() => {});
+    }
+  }
+  const response = await fetch(url, {
+    credentials: "omit", referrerPolicy: "no-referrer", redirect: "error", cache: "no-store", signal
+  });
+  if (!response.ok) throw new Error("Translation model file is unavailable.");
+  const gzip = await readBytes(response.body, gzipSize, signal);
+  const bytes = await decode(gzip, size, hash, signal);
+  await cache?.put(url, new Response(gzip)).catch(() => {});
+  return bytes;
+}
+
+export async function modelFiles(source, target, signal) {
+  const files = packs[source + "-" + target];
+  if (!files) throw new Error("Unsupported translation direction.");
+  const cache = await caches.open(cacheName).catch(() => undefined);
+  return Promise.all(files.map(file => loadFile(cache, file, signal)));
+}

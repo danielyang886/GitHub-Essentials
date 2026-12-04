@@ -1,15 +1,15 @@
 {
   "manifest_version": 3,
   "name": "GitHub Essentials",
-  "description": "Quickly download compatible GitHub releases and selected repository files or folders.",
-  "version": "0.7.0",
+  "description": "Search GitHub repositories across languages and quickly download releases, files, or folders.",
+  "version": "0.8.0",
   "permissions": ["storage", "offscreen"],
   "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },
   "host_permissions": [
-    "https://api.github.com/*"
+    "https://api.github.com/*",
+    "https://moz-fx-translations-data--303e-prod-translations-data.storage.googleapis.com/*"
   ],
   "background": { "service_worker": "background.js", "type": "module" },
-  "options_ui": { "page": "search/settings.html", "open_in_tab": true },
   "web_accessible_resources": [
     { "resources": ["search/page.mjs", "search/native-results.mjs", "search/merge.mjs"],
       "matches": ["https://github.com/*"] }

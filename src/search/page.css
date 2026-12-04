@@ -17,10 +17,8 @@
 [data-ghe-search-replaced] { display: none !important; }
 nav[data-ghe-search-list] { margin-block: 16px; }
 
-.ghe-search-settings {
-  color-scheme: light dark;
-  padding: 24px;
-  font: 16px/1.5 system-ui, sans-serif;
+.ghe-search-status {
+  margin-block: 8px;
+  color: var(--fgColor-muted);
+  font-size: 12px;
 }
-.ghe-search-settings main { max-width: 620px; margin: auto; }
-.ghe-search-settings button { padding: 8px 12px; }

@@ -4,6 +4,7 @@ import { repositoryKey, searchOrder } from "../src/search/native-results.mjs";
 import { createMerge, mergedPage, repositoryOrder } from "../src/search/merge.mjs";
 import { createAzureTranslator } from "./azure-translator.mjs";
 import { querySource } from "../src/search/translation/language.mjs";
+import { packs } from "../src/search/translation/packs.mjs";
 import { languages as productLanguages, technicalTerms } from "../src/search/translation/terms.mjs";
 import { createLocalTranslator } from "./libretranslate.mjs";
 import "../src/search/scope.js";
@@ -298,7 +299,8 @@ assert.equal(await querySource(["gestionnaire de fichiers"], productLanguages, a
 })), "fr");
 for (const [text, hint, expected] of [
   ["copia de seguridad incremental", "es", "es"], ["sauvegarde incrémentielle", "fr", "fr"],
-  ["przyrostowa kopia zapasowa", "pl", "pl"], ["incremental backup", "id", "en"]
+  ["przyrostowa kopia zapasowa", "pl", "pl"], ["incremental backup", "id", "en"],
+  ["rotasi log otomatis", "jv", "id"], ["aturan penamaan cabang", "su", "id"]
 ]) {
   assert.equal(await querySource([text], productLanguages, async () => ({
     isReliable: false, languages: [{ language: hint, percentage: 100 }]
@@ -309,6 +311,19 @@ assert.equal(await querySource([], productLanguages), undefined);
 const productTerms = technicalTerms(["task queue"]).translations;
 const isKnownTerm = text => Boolean(technicalTerms([text]));
 assert.equal(productLanguages.length, 17);
+const pivotDirections = productLanguages.filter(language => language !== "en")
+  .flatMap(language => [`${language}-en`, `en-${language}`]);
+assert.deepEqual(Object.keys(packs).sort(), pivotDirections.sort());
+for (const [direction, files] of Object.entries(packs)) {
+  assert.ok(files.length === 3 || files.length === 4, direction);
+  assert.match(files[0][0], /intgemm\.alphas\.bin\.gz$/);
+  assert.match(files[1][0], /\.s2t\.bin\.gz$/);
+  for (const [path, gzipSize, size, hash] of files) {
+    assert.match(path, /^models\/[A-Za-z0-9_./-]+\.gz$/);
+    assert.ok(Number.isSafeInteger(gzipSize) && gzipSize > 0 && size > gzipSize, path);
+    assert.match(hash, /^[a-f0-9]{64}$/);
+  }
+}
 for (const [source, [term]] of productTerms) {
   for (const quote of ["", '"']) {
     const input = `in:description ${quote}${term}${quote} stars:>=5`;
@@ -321,7 +336,7 @@ for (const [source, [term]] of productTerms) {
       assert.ok(planned.some(item => item.language === target &&
         item.query === `in:description ${quote}${translation}${quote} stars:>=5`), source + " → " + target);
     }
-    const groups = groupRepositoryQueries(planned.map(plan => plan.query), isKnownTerm);
+    const groups = groupRepositoryQueries(planned.map(plan => plan.query));
     assert.equal(groups.length, 3, source);
     for (const query of groups) {
       assert.ok(query.startsWith("in:description ") && query.endsWith(" stars:>=5"));
@@ -334,7 +349,8 @@ for (const [source, [term]] of productTerms) {
 }
 for (const term of ["database backup", "incremental backup", "rate limiter", "cache invalidation", "static site generator",
   "event-driven architecture", "password manager", "file manager", "unit testing", "load balancer",
-  "command line interface", "dependency injection"]) {
+  "command line interface", "dependency injection", "full-text search", "terminal emulator", "syntax highlighting",
+  "image compression", "log rotation", "filesystem snapshots"]) {
   const definition = technicalTerms([term]);
   assert.equal(definition.translations.size, productLanguages.length);
   for (const [translation] of definition.translations.values()) {
@@ -353,6 +369,9 @@ assert.deepEqual(repositoryQueryGroups("task queue language:Go", ["任务队列 
     separate: ['("任务队列" OR "coda di attività") language:Go'] });
 assert.deepEqual(groupRepositoryQueries(["task queue AND cache", "任务队列 AND 缓存"]),
   ["task queue AND cache", "任务队列 AND 缓存"]);
+assert.deepEqual(groupRepositoryQueries(["Dateisystem-Snapshots in:description stars:>=5",
+  "cache CLI in:description stars:>=5", "文件系统快照 in:description stars:>=5"]),
+  ['("Dateisystem-Snapshots" OR "cache CLI" OR "文件系统快照") in:description stars:>=5']);
 const order = searchOrder(new URL("https://github.com/search?q=queue+sort%3Astars-asc&type=repositories"));
 assert.deepEqual(order, { field: "stars", ascending: true });
 assert.deepEqual(searchOrder(new URL("https://github.com/search?q=%22sort%3Aupdated%22&s=forks&o=desc")),
