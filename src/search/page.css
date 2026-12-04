@@ -15,6 +15,7 @@
 }
 
 [data-ghe-search-replaced] { display: none !important; }
+nav[data-ghe-search-list] { margin-block: 16px; }
 
 .ghe-search-settings {
   color-scheme: light dark;

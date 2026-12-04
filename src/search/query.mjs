@@ -10,6 +10,7 @@ const REPOSITORY_QUALIFIERS = new Set([
 ]);
 const QUALIFIER = /^-?([a-z][\w.-]*):\S/i;
 const UNSPACED_PHRASE = /^[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Thai}\p{M}]+$/u;
+const tokens = /(?:\\[\s\S]|"(?:\\[\s\S]|[^"\\])*"|[^\s"\\])+/gu;
 
 function isPlainWord(token) {
   return WORD.test(token) && !/^[A-Z]{2,}$/.test(token) && !/.[A-Z]/.test(token);
@@ -21,8 +22,7 @@ function isCompoundWord(token) {
 }
 
 // A contiguous token can include a quoted qualifier value with spaces.
-function findTextSpans(query) {
-  const tokens = /(?:\\[\s\S]|"(?:\\[\s\S]|[^"\\])*"|[^\s"\\])+/gu;
+function findTextSpans(query, isKnownTerm) {
   const spans = [];
   let end = 0;
   let span;
@@ -62,11 +62,13 @@ function findTextSpans(query) {
   // A standalone natural-language phrase can also be searched in translation.
   // Keep GitHub's original quotes and leave quoted literals in mixed queries intact.
   const { token, index } = onlyTerm;
+  if (isKnownTerm?.(token)) return [{ start: index, end: index + token.length }];
   if (!token.startsWith('"') || !token.endsWith('"')) return [];
   const phrase = token.slice(1, -1);
   const words = phrase.split(/\s+/u);
-  if (words.some(isPlainWord) && words.every(word => isPlainWord(word) || isCompoundWord(word)) &&
-      (words.length > 1 || UNSPACED_PHRASE.test(phrase))) {
+  if (isKnownTerm?.(phrase) || (words.some(isPlainWord) &&
+      words.every(word => isPlainWord(word) || isCompoundWord(word)) &&
+      (words.length > 1 || UNSPACED_PHRASE.test(phrase)))) {
     return [{ start: index + 1, end: index + token.length - 1 }];
   }
   return [];
@@ -96,13 +98,13 @@ async function translateSeparately(texts, source, target, translate) {
   return outputs;
 }
 
-export async function buildSearchQueries(query, { source, languages, translate, translateBatch }) {
+export async function buildSearchQueries(query, { source, languages, translate, translateBatch, isKnownTerm }) {
   const queries = [{ language: source, query }];
   const supported = new Set(languages);
   if (supported.size < 2 || (source !== undefined && !supported.has(source))) return queries;
   if (source === undefined && !translateBatch) return queries;
 
-  const spans = findTextSpans(query);
+  const spans = findTextSpans(query, isKnownTerm);
   if (!spans.length) return queries;
   const texts = spans.map(({ start, end }) => query.slice(start, end));
   const targets = [...supported].filter(language => language !== source);
@@ -147,4 +149,65 @@ export async function buildSearchQueries(query, { source, languages, translate, 
     queries.push({ language, query: variant });
   }
   return queries;
+}
+
+function unionTerm(query, isKnownTerm) {
+  const spans = findTextSpans(query, isKnownTerm);
+  if (spans.length !== 1) return;
+  let [{ start, end }] = spans;
+  if (query[start - 1] === '"' && query[end] === '"') {
+    start--;
+    end++;
+  }
+  const prefix = query.slice(0, start);
+  const suffix = query.slice(end);
+  const outside = `${prefix} ${suffix}`;
+  const filters = [...outside.matchAll(tokens)].map(([token]) => token);
+  if (filters.some(token => {
+    const qualifier = QUALIFIER.exec(token)?.[1].toLowerCase();
+    return !REPOSITORY_QUALIFIERS.has(qualifier) && !qualifier?.startsWith("props.");
+  })) return;
+  return { prefix, term: query.slice(start, end), suffix };
+}
+
+// GitHub repository search accepts at most five Boolean operators per query.
+// Keep shared qualifiers outside the disjunction and leave complex expressions intact.
+export function groupRepositoryQueries(queries, isKnownTerm) {
+  const parts = queries.map(query => unionTerm(query, isKnownTerm));
+  const first = parts[0];
+  if (!first || parts.some(part => !part || part.prefix !== first.prefix || part.suffix !== first.suffix)) {
+    return queries;
+  }
+
+  function format(group) {
+    if (group.length === 1) return group[0].query;
+    const body = group.map(({ term }) => term.startsWith('"') ? term : '"' + term + '"').join(" OR ");
+    return `${first.prefix}(${body})${first.suffix}`;
+  }
+
+  const groups = [];
+  let group = [];
+  let length = 0;
+  for (const [index, { term }] of parts.entries()) {
+    const size = Array.from(term).length + (term.startsWith('"') ? 0 : 2);
+    if (group.length === 6 || length + size > 250) {
+      if (group.length) groups.push(format(group));
+      group = [];
+      length = 0;
+    }
+    group.push({ query: queries[index], term });
+    length += size;
+  }
+  if (group.length) groups.push(format(group));
+  return groups;
+}
+
+export function repositoryQueryGroups(original, supplements, isKnownTerm) {
+  const separate = groupRepositoryQueries(supplements, isKnownTerm);
+  const literal = unionTerm(original, isKnownTerm)?.term.startsWith('"');
+  // An unquoted OR branch can match individual words, so keep the user's
+  // unquoted search intact and use exact alternatives for translated groups.
+  const combined = literal ? groupRepositoryQueries([original, ...supplements], isKnownTerm) :
+    [original, ...separate];
+  return { combined, separate };
 }

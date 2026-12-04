@@ -1,24 +1,35 @@
-const HAN = /\p{Script=Han}/u;
-const LATIN = /\p{Script=Latin}/u;
-const BILINGUAL_TEXT = /^[\p{Script=Han}\p{Script=Latin}\p{M}\s'’\-‐‑.!?。！？«»“”‘’「」『』]+$/u;
-const SHORT_ENGLISH_TEXT = /^[a-z\s'’\-‐‑]+$/i;
-// Common simplified forms outside the standard Japanese EUC-JP repertoire.
-// Shared Han characters alone are insufficient evidence for routing a query to Chinese.
-const SIMPLIFIED_HAN = /[这们吗么谁让说话谈论语读请问过还进远边选连递逻辑络库备识别图视频显简码义译词书签务队页软开发结关统记录压缩释轻级线创调试资监测错误纠删补链驱动项协处变换转滤归习训练预计编查询检缓权态验证导载传输设维环单终桥扩节时间盘块临绘颜样标规则杂值复现拟实]/u;
+const scripts = new Map([
+  ["ar", /\p{sc=Arabic}/u], ["hi", /\p{sc=Devanagari}/u],
+  ["ja", /[\p{sc=Hiragana}\p{sc=Katakana}]/u], ["ko", /\p{sc=Hangul}/u],
+  ["ru", /\p{sc=Cyrillic}/u], ["th", /\p{sc=Thai}/u]
+]);
+const han = /\p{sc=Han}/u;
+const latin = /\p{sc=Latin}/u;
+const shortEnglish = /^[a-z\s'’\-‐‑]+$/i;
 
-export function bilingualScript(text) {
-  if (!BILINGUAL_TEXT.test(text)) return undefined;
-  if (HAN.test(text)) return "zh-Hans";
-  if (LATIN.test(text)) return "en";
+export function supportedLanguage(candidate, languages) {
+  const language = /^zh(?:-CN|-Hans)?$/i.test(candidate) ? "zh-Hans" : candidate;
+  if (languages.includes(language)) return language;
 }
 
-export async function bilingualSource(texts, detectLanguage) {
+export function bilingualScript(text) {
+  if ([...scripts.values()].some(pattern => pattern.test(text))) return;
+  if (han.test(text)) return "zh-Hans";
+  if (latin.test(text)) return "en";
+}
+
+export async function querySource(texts, languages, detectLanguage) {
   const text = texts.join(" ").normalize("NFC");
-  const script = bilingualScript(text);
-  if (script === "zh-Hans") return SIMPLIFIED_HAN.test(text) ? script : undefined;
-  if (script !== "en") return;
   const detection = await detectLanguage?.(text);
-  if (detection?.isReliable) return detection.languages[0]?.language === "en" ? "en" : undefined;
-  // The browser often reports a spurious language for one or two English words.
-  if (SHORT_ENGLISH_TEXT.test(text)) return "en";
+  const scriptMatches = [...scripts].filter(([, pattern]) => pattern.test(text));
+  if (scriptMatches.length === 1) return scriptMatches[0][0];
+  if (scriptMatches.length > 1) return;
+  const first = detection?.languages?.[0];
+  const candidate = supportedLanguage(first?.language, languages);
+  if (detection?.isReliable) return candidate;
+  if (han.test(text)) return "zh-Hans";
+  // An unambiguous browser hint can help on longer or accented Latin phrases.
+  if (candidate && first.percentage >= 95 && latin.test(text) &&
+      (text.trim().split(/\s+/u).length >= 3 || !shortEnglish.test(text))) return candidate;
+  if (shortEnglish.test(text)) return "en";
 }

@@ -1,12 +1,17 @@
 import "./scope.js";
-import { buildSearchQueries } from "./query.mjs";
-import { bilingualSource } from "./translation/language.mjs";
+import { buildSearchQueries, repositoryQueryGroups } from "./query.mjs";
+import { querySource } from "./translation/language.mjs";
+import { languages, technicalTerms } from "./translation/terms.mjs";
 
 {
-  const { repositoryQuery, enabledKey, languages } = globalThis.gheSearchScope;
+  const { repositoryQuery, enabledKey } = globalThis.gheSearchScope;
   const translationDocument = "search/translation/index.html";
   const plans = new Map();
   let openingTranslator;
+
+  chrome.storage.onChanged.addListener(changes => {
+    if ("gheTranslatorReadyAt" in changes) plans.clear();
+  });
 
   async function openTranslator() {
     if (openingTranslator) return openingTranslator;
@@ -33,31 +38,37 @@ import { bilingualSource } from "./translation/language.mjs";
     }
   }
 
-  async function translate(source, texts) {
+  async function translate(source, texts, targets) {
     await openTranslator();
-    const reply = await chrome.runtime.sendMessage({ type: "ghe-translate-on-device", source, texts });
+    const reply = await chrome.runtime.sendMessage({ type: "ghe-translate-on-device", source, texts, targets });
     if (!reply || reply.failed) throw new Error("Translation failed.");
     return reply.translation;
   }
 
-  async function variant(query) {
+  const isKnownTerm = term => Boolean(technicalTerms([term]));
+
+  async function variants(query) {
     if (plans.has(query)) return plans.get(query);
     let failed = false;
     const job = buildSearchQueries(query, {
       languages,
-      async translateBatch({ texts }) {
+      isKnownTerm,
+      async translateBatch({ texts, targets }) {
         try {
-          const source = await bilingualSource(texts, chrome.i18n.detectLanguage);
-          if (!source) return;
-          const result = await translate(source, texts);
-          if (result) return { source: result.source, translations: new Map([[result.target, result.texts]]) };
+          const known = technicalTerms(texts);
+          if (known) return known;
+          const source = await querySource(texts, languages, text => chrome.i18n.detectLanguage(text));
+          const result = await translate(source, texts, targets);
+          if (result) return { source: result.source, translations: new Map(result.entries) };
         } catch {
           failed = true;
         }
       }
-    }).then(([, plan]) => {
+    }).then(([original, ...translated]) => {
       if (failed && plans.get(query) === job) plans.delete(query);
-      return plan?.query;
+      if (!translated.length) return null;
+      const supplements = translated.map(plan => plan.query);
+      return repositoryQueryGroups(original.query, supplements, isKnownTerm);
     });
     if (plans.size >= 16) plans.delete(plans.keys().next().value);
     plans.set(query, job);
@@ -67,7 +78,7 @@ import { bilingualSource } from "./translation/language.mjs";
   async function handle(query) {
     const prefs = await chrome.storage.local.get(enabledKey);
     if (prefs[enabledKey] !== true) return null;
-    return { query, variant: await variant(query) };
+    return { query, groups: await variants(query) };
   }
 
   chrome.runtime.onMessage.addListener((message, sender, reply) => {

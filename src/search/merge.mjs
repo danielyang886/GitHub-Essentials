@@ -1,0 +1,78 @@
+import { pageSize } from "./native-results.mjs";
+
+const metrics = {
+  stars: item => item.followers,
+  forks: item => item.forks_count,
+  updated: item => Date.parse(item.repo?.repository?.updated_at),
+  "help-wanted-issues": item => item.help_wanted_issues_count,
+  "good-first-issues": item => item.good_first_issue_issues_count
+};
+
+export function repositoryOrder({ field, ascending }) {
+  if (field === "best-match") return (a, b) =>
+    a.rank - b.rank || b.item.followers - a.item.followers || a.key.localeCompare(b.key, "en");
+  if (!Object.hasOwn(metrics, field)) return;
+  const direction = ascending ? 1 : -1;
+  return (a, b) => {
+    const first = metrics[field](a.item);
+    const second = metrics[field](b.item);
+    if (!Number.isFinite(first) || !Number.isFinite(second)) {
+      throw new Error("GitHub did not provide the selected sort value.");
+    }
+    return (first - second) * direction || a.rank - b.rank || a.key.localeCompare(b.key, "en");
+  };
+}
+
+export function createMerge(queries) {
+  return {
+    streams: queries.map(query => ({ query, page: 1, rows: [] })),
+    items: [], ids: new Set(), keys: new Set(), languageGroups: []
+  };
+}
+
+// Read another upstream page only when its first unread row is needed to
+// determine the next result. Each source is already ordered by GitHub.
+export async function mergedPage(merge, page, compare, load, signal) {
+  const end = page * pageSize;
+  const hasUnreadMatch = () => merge.streams.some(stream => stream.rows.some(row =>
+    !merge.ids.has(row.id) && !merge.keys.has(row.key)));
+  while (merge.items.length < end || (merge.items.length === end && !hasUnreadMatch())) {
+    signal.throwIfAborted();
+    let best;
+    for (const stream of merge.streams) {
+      if (!stream.rows.length && stream.page) {
+        const result = await load(stream.query, stream.page);
+        signal.throwIfAborted();
+        if (!result) throw new Error("GitHub search page unavailable.");
+        if (stream.page === 1) {
+          stream.total = result.total;
+          if (result.languageGroup) merge.languageGroups.push(result.languageGroup);
+        }
+        stream.limited ||= result.total > result.pages * pageSize;
+        merge.listClass ||= result.listClass;
+        merge.pagination ||= result.pagination;
+        stream.rows = result.rows;
+        stream.page = stream.page < result.pages && result.rows.length ? stream.page + 1 : 0;
+      }
+      if (stream.rows.length && (!best || compare(stream.rows[0], best.rows[0]) < 0)) best = stream;
+    }
+    if (!best) break;
+    const row = best.rows.shift();
+    if (merge.ids.has(row.id) || merge.keys.has(row.key)) continue;
+    merge.ids.add(row.id);
+    merge.keys.add(row.key);
+    merge.items.push(row);
+  }
+
+  const remaining = merge.streams.some(stream => stream.page || stream.rows.length || stream.limited);
+  const available = merge.items.length + Number(hasUnreadMatch());
+  return {
+    rows: merge.items.slice(end - pageSize, end),
+    pages: Math.ceil(available / pageSize),
+    total: Math.max(merge.items.length, ...merge.streams.map(stream => stream.total || 0)),
+    approximate: remaining,
+    listClass: merge.listClass,
+    pagination: merge.pagination,
+    languageGroups: merge.languageGroups
+  };
+}

@@ -6,15 +6,16 @@
   <title>GitHub Essentials · Cross-language search</title>
   <link rel="stylesheet" href="../download/page.css">
   <link rel="stylesheet" href="page.css">
-  <script src="scope.js" defer></script>
-  <script src="settings.js" defer></script>
+  <script src="settings.js" type="module"></script>
 </head>
 <body class="ghe-search-settings">
   <main>
     <h1>Cross-language search</h1>
-    <p>Add matches between English and Simplified Chinese when searching public repositories on GitHub. Repository content stays in its original language.</p>
+    <p>Find public repositories using technical terms in 17 languages. When available, local translation can expand other queries. Repository content stays in its original language.</p>
     <button id="ghe-enable-search" class="ghe-button" type="button">Enable cross-language search</button>
     <p id="ghe-enable-status" role="status"></p>
+    <button id="ghe-prepare-translation" class="ghe-button" type="button" hidden>Prepare local language packs</button>
+    <p id="ghe-prepare-status" role="status" hidden>The browser can download optional language packs for searches beyond the built-in technical terms.</p>
   </main>
 </body>
 </html>

@@ -12,7 +12,7 @@
 
 GitHub Essentials is a lightweight browser extension that helps you find release files for your device and download individual files or folders from GitHub repositories.
 
-**Active Development** · **Current development version 0.6.7** · **Last updated 2026-12-04**
+**Active Development** · **Current development version 0.7.0** · **Last updated 2026-12-04**
 
 The extension offers two ways to download from public repositories.
 
@@ -32,15 +32,15 @@ This build was verified on Chrome 158 and Edge 158 on Windows 11 x64. A browser 
 ### Cross-language search
 
 1. Click the language toggle to the right of GitHub’s search box, or enable cross-language search in the extension settings.
-2. Try `task queue in:description stars:>=5` or `数据库备份 in:description stars:>=5` and select **Repositories**. Additional matches appear in GitHub’s results list as you browse. Click the language toggle again to return to standard GitHub search.
+2. Select **Repositories** and try `task queue in:description stars:>=5`, `数据库备份 in:description stars:>=5`, or `タスクキュー in:description stars:>=5`. Open GitHub’s sort or filter controls, or move to the next page. Click the language toggle again to restore standard GitHub search.
 
-This version adds matches between English and Simplified Chinese only. GitHub’s standard results remain available for Japanese and other languages, and for short queries whose language is unclear.
+Common software terms such as task queue and database backup can expand in any direction among English, Simplified Chinese, Spanish, Portuguese, Russian, Japanese, Korean, German, French, Indonesian, Hindi, Arabic, Italian, Turkish, Vietnamese, Thai, and Polish. For other wording, coverage depends on how clearly the source language can be identified and which local models are ready. When supported, use **Prepare local language packs** in the extension settings. Each click prepares the next available model.
 
-The model translates only search keywords. GitHub supplies the repository names, descriptions and other content in their original language. If the browser has already translated the page, use its **Show original** control. Search qualifiers and quoted phrases retain their syntax. Hyphenated phrases such as `event-driven architecture` are translated as a unit, while standalone names such as `node-fetch` use standard GitHub search.
+The extension expands only search keywords. GitHub supplies repository names, descriptions, and other content in their original language. If your browser has translated the page, use **Show original**. The original query remains in the search box. Search qualifiers and quoted phrases retain their syntax, and standalone project names such as `node-fetch` use standard search.
 
-GitHub counts and sorts the original and translated searches separately. The displayed count and page links belong to the original search, and each set of results follows GitHub’s order. The extension skips duplicate cards on the same page and requests more public results as needed, within GitHub’s available pages.
+One list combines unique repositories from all queries. GitHub applies the selected filters to every query. Explicit sorts compare repository values across the combined list. Best match combines the relevance order GitHub returns for each query. Pagination uses the same combined order. A count marked `≥` shows a lower bound while the full unique total is unknown. GitHub’s search limits still apply.
 
-Cross-language search is off by default. The extension bundles about 92 MB of translation files, and translation runs on your device. Both queries go to GitHub. GitHub’s standard results remain available if translation fails or GitHub limits requests.
+Cross-language search is off by default. The extension bundles about 92 MB of translation files. In the Chrome 158 test profile, browser model files for all 17 languages used about 1.2 GiB of browser storage. Expansion runs on your device, and only GitHub receives the search queries. Standard GitHub search remains available when expansions are unavailable or GitHub limits requests.
 
 ### Download scope and permissions
 
@@ -51,16 +51,16 @@ Cross-language search is off by default. The extension bundles about 92 MB of tr
 
 ### Recent updates
 
+- **0.7.0 · 2026-12-04** Cross-language repository matches share one sorted list and pagination. Common software terms work in 17 languages.
 - **0.6.7 · 2026-12-04** Cross-language matches now follow consecutive searches. Quick Download recommends one file when an installation option is clearly easier.
 - **0.6.6 · 2026-12-03** Cross-language matches now appear in the GitHub results list in their original languages, and Quick Download shows fewer choices.
-- **0.6.5 · 2026-12-03** The extension now bundles English–Chinese search. The language toggle opens the preview, and the setup page is simpler.
 
 [View commit history](../../commits/main/)
 
 ### Project status
 
 - **Download improvements are complete.** Quick Download and individual file and folder downloads passed manual acceptance in version 0.3.3. Both features use rule-based logic.
-- **AI-powered cross-language search is in development.** The current scope is public repository search between English and Simplified Chinese.
+- **AI-powered cross-language search is in development.** Public repository search supports common software terms in 17 languages, with on-device translation for other queries where available.
 
 The extension follows GitHub’s existing interface and workflows. It adds only the controls and messages needed for its features, with minimal extra steps, resource use, and dependencies. Browser and operating system support will be updated as verification progresses.
 
@@ -86,7 +86,7 @@ Project code is licensed under MIT. Bundled translation engines, models, and com
 
 GitHub 必装工具是一款轻量浏览器扩展，帮助你找到适配当前设备的发布文件，也可下载 GitHub 仓库中的指定文件或文件夹。
 
-**持续开发** · **当前开发版 0.6.7** · **最新更新 2026-12-04**
+**持续开发** · **当前开发版 0.7.0** · **最新更新 2026-12-04**
 
 扩展为公开仓库提供两种下载方式。
 
@@ -106,15 +106,15 @@ GitHub 必装工具是一款轻量浏览器扩展，帮助你找到适配当前�
 ### 跨语言搜索
 
 1. 点击 GitHub 搜索框右侧的语言切换按钮，或在扩展设置页开启跨语言搜索。
-2. 在 GitHub 搜索框中输入 `task queue in:description stars:>=5` 或 `数据库备份 in:description stars:>=5`，选择「仓库」。补充结果会随浏览进度加入 GitHub 的结果列表。再次点击语言切换按钮即可恢复 GitHub 原生搜索。
+2. 选择「仓库」，试搜 `task queue in:description stars:>=5`、`数据库备份 in:description stars:>=5` 或 `タスクキュー in:description stars:>=5`，再尝试 GitHub 的排序、筛选和下一页。再次点击语言切换按钮即可恢复 GitHub 原生搜索。
 
-当前只在英语和简体中文之间补充结果。日语、其他语言和语种不明确的短查询仍可查看 GitHub 原生结果。
+任务队列、数据库备份等常见软件术语支持 17 种语言互搜，涵盖英语、简体中文、西班牙语、葡萄牙语、俄语、日语、韩语、德语、法语、印度尼西亚语、印地语、阿拉伯语、意大利语、土耳其语、越南语、泰语和波兰语。其他说法的覆盖范围取决于来源语种能否明确识别，以及本机已有的可用模型。浏览器支持时，可在扩展设置中使用 **Prepare local language packs**，每次点击准备下一个可用模型。
 
-模型只翻译搜索关键词。仓库名称、描述和其他内容使用 GitHub 提供的原文。如果浏览器已经翻译了网页，请使用浏览器的「显示原文」。搜索限定符和带引号短语保留原有语法。像 `event-driven architecture` 这样含连字符的短语会整体翻译。单独搜索 `node-fetch` 之类的名称时，沿用 GitHub 原生搜索。
+扩展只补充搜索关键词。仓库名称、描述和其他内容使用 GitHub 提供的原文。如果浏览器已翻译网页，请使用「显示原文」。搜索框保留原查询，搜索限定符和带引号短语保留原有语法。单独搜索 `node-fetch` 之类的项目名称时，沿用 GitHub 原生搜索。
 
-GitHub 对原查询和译后查询分别计数和排序。页面显示的数量和分页链接属于原查询，两组结果各自沿用 GitHub 的顺序。扩展在同一页跳过重复卡片，并在 GitHub 提供的页数内按需加载公开结果。
+所有查询命中的仓库去重后显示在同一列表。GitHub 对每条查询应用所选筛选。指定排序会比较合并列表中所有仓库的对应数据，最佳匹配综合 GitHub 返回的相关性顺序。分页沿用同一合并顺序。去重总数未知时，带 `≥` 的计数表示至少有这么多结果。GitHub 的搜索上限仍适用。
 
-跨语言搜索默认关闭。扩展随包提供约 92 MB 的翻译文件，翻译在设备本机运行。原查询和补充查询均发送给 GitHub。遇到查询无法翻译或 GitHub 限流时，仍可查看原生结果。
+跨语言搜索默认关闭。扩展随包提供约 92 MB 的翻译文件。在 Chrome 158 的测试配置中，17 种语言的浏览器模型文件占用约 1.2 GiB 浏览器存储。查询扩展在本机处理，搜索请求只发送给 GitHub。无法扩展查询或遇到 GitHub 限流时，仍可查看 GitHub 原生结果。
 
 ### 下载范围与权限
 
@@ -125,16 +125,16 @@ GitHub 对原查询和译后查询分别计数和排序。页面显示的数量�
 
 ### 最近更新
 
+- **0.7.0 · 2026-12-04** 跨语言仓库结果统一排序和分页，常见软件术语支持 17 种语言互搜。
 - **0.6.7 · 2026-12-04** 连续切换关键词时，跨语言补充结果会跟随当前查询。安装方式有明确优先项时，快速下载默认推荐一个文件。
 - **0.6.6 · 2026-12-03** 跨语言搜索结果以原文加入 GitHub 列表，快速下载减少了需要手动选择的文件。
-- **0.6.5 · 2026-12-03** 英中跨语言搜索随扩展安装，点击语言切换按钮即可打开预览，启用页也已简化。
 
 [查看提交历史](../../commits/main/)
 
 ### 阶段进度
 
 - **第一阶段下载优化已完成。** 0.3.3 的快速下载和指定下载均已通过人工验收。下载功能均采用普通程序规则。
-- **AI 跨语言搜索开发中。** 当前范围是英语和简体中文之间的公开仓库检索。
+- **AI 跨语言搜索开发中。** 公开仓库搜索支持 17 种语言的常见软件术语互搜，其他查询可使用设备上可用的翻译模型。
 
 扩展沿用 GitHub 原生界面和操作习惯，只增加必要的入口和提示，尽量减少操作、资源占用和依赖。更多浏览器与操作系统的支持情况将随验证结果更新。
 

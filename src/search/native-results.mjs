@@ -1,6 +1,8 @@
 const listSelector = '[data-testid="results-list"]:not([data-ghe-search-list])';
 const appSelector = 'main > react-app[app-name="blackbird-search"]';
 const titleSelector = 'h3 .search-title a[href]';
+const actionGroup = '[data-component="ActionList.Group"]';
+const actionLabel = '[data-component="ActionList.Item.Label"]';
 const github = "https://github.com";
 const htmlTags = new Set(["a", "b", "code", "div", "em", "h3", "img", "li", "mark", "p", "small", "span", "strong", "time", "ul"]);
 const svgTags = new Set(["svg", "path"]);
@@ -36,19 +38,156 @@ export function resultArea(root) {
   if (!app) return;
   const list = app.querySelector(listSelector);
   const empty = list ? null : app.querySelector('[data-hpc][class^="container__"]:has(h3[class^="heading__"])');
-  if (list || empty) return { app, list, empty };
+  if (list || empty) return {
+    app, list, empty,
+    pagination: app.querySelector('nav[aria-label="Pagination"]:not([data-ghe-search-list])')
+  };
 }
 
-export function nextPage(app, href) {
-  const next = urlFor(app.querySelector('a[aria-label="Next Page"][href]:not([aria-disabled="true"])')?.getAttribute("href"));
-  const current = new URL(href);
-  const page = Number(next?.searchParams.get("p"));
-  if (!Number.isSafeInteger(page) || page <= Number(current.searchParams.get("p") || "1")) return;
-  current.searchParams.delete("p");
-  next.searchParams.delete("p");
-  next.searchParams.sort();
-  current.searchParams.sort();
-  if (next.href === current.href) return page;
+function languageGroup(app) {
+  return [...app.querySelectorAll(actionGroup)].find(group => group.querySelector("h3")?.textContent.trim() === "Languages");
+}
+
+export function addLanguageFacets(app, groups, original) {
+  const current = languageGroup(app);
+  const incoming = groups.filter(Boolean);
+  if (!incoming.length) return [];
+  const created = !current;
+  const group = current || copyCard(incoming[0], original.href);
+  const list = group.querySelector("ul");
+  if (!list) return [];
+  if (created) list.replaceChildren();
+
+  const added = [];
+  const labels = new Set([...list.querySelectorAll("a " + actionLabel)].map(label => label.textContent));
+  const more = list.querySelector('button')?.closest("li");
+  for (const donor of incoming) {
+    for (const link of donor.querySelectorAll("a[href]")) {
+      const label = link.querySelector(actionLabel)?.textContent;
+      if (!label || labels.has(label)) continue;
+      const donorUrl = urlFor(link.getAttribute("href"));
+      const qualifier = donorUrl?.searchParams.get("q")?.match(/(?:^|\s)(language:(?:"[^"]+"|\S+))$/i)?.[1];
+      if (!qualifier) continue;
+      const item = copyCard(link.closest("li"), original.href);
+      const target = pageUrl(original, 1, original.searchParams.get("q") + " " + qualifier);
+      item.querySelector("a").href = target.href;
+      list.insertBefore(item, more || null);
+      labels.add(label);
+      added.push(item);
+    }
+  }
+
+  if (!created) return added;
+  const filters = app.querySelector(actionGroup)?.parentElement;
+  if (!filters || !added.length) return [];
+  filters.append(group);
+  return [group];
+}
+
+export const pageSize = 10;
+
+export function pageUrl(base, page, query = base.searchParams.get("q")) {
+  const url = new URL(base);
+  url.hash = "";
+  url.searchParams.set("q", query);
+  url.searchParams.delete("page");
+  url.searchParams.delete("p");
+  if (page > 1) url.searchParams.set("p", String(page));
+  url.searchParams.sort();
+  return url;
+}
+
+export function readResultPage(area, url) {
+  if (!area) return;
+  const { app, list, pagination } = area;
+  const initialPath = app.getAttribute("initial-path");
+  if (!initialPath) return;
+  const initialUrl = new URL(initialPath, url);
+  initialUrl.searchParams.sort();
+  if (initialUrl.href !== url.href) return;
+  const script = app.querySelector('script[type="application/json"][data-target="react-app.embeddedData"]');
+  if (!script) return;
+  let data;
+  try {
+    data = JSON.parse(script.textContent).payload?.blackbirdSearchRoute;
+  } catch {
+    return;
+  }
+  if (data?.type !== "repositories" || data.errors?.length || !Array.isArray(data.results) ||
+      data.results.length > pageSize || !Number.isSafeInteger(data.page) ||
+      !Number.isSafeInteger(data.page_count) || !Number.isSafeInteger(data.result_count)) return;
+  const cards = new Map(repositoryRows(list).map(({ key, row }) => [key, row]));
+  const rows = [];
+  for (const [index, item] of data.results.entries()) {
+    const repository = item.repo?.repository;
+    const key = repositoryKey("/" + repository?.owner_login + "/" + repository?.name);
+    const row = cards.get(key);
+    if (!row || !item.id) return;
+    rows.push({ id: String(item.id), key, row: row.cloneNode(true), item, rank: (data.page - 1) * pageSize + index });
+  }
+  return { rows, total: data.result_count, pages: data.page_count, listClass: list?.className,
+    pagination: pagination?.cloneNode(true), languageGroup: languageGroup(app)?.cloneNode(true) };
+}
+
+export function searchOrder(url) {
+  const query = url.searchParams.get("q");
+  const tokens = query.match(/(?:[^\s"]|"(?:\\.|[^"\\])*")+/gu) || [];
+  const qualifier = tokens.find(token => /^sort:/i.test(token));
+  const [, sort, direction] = /^sort:([\w-]+?)(?:-(asc|desc))?$/i.exec(qualifier || "") || [];
+  const field = (qualifier ? sort || "unsupported" : url.searchParams.get("s"))?.toLowerCase() || "best-match";
+  return { field, ascending: (qualifier ? direction : url.searchParams.get("o")) === "asc" };
+}
+
+export function paginationFor(original, page, pages, source) {
+  if (pages < 2) return;
+  const nav = document.createElement("nav");
+  nav.className = source?.className || "prc-Pagination-PaginationContainer-HEhGo";
+  nav.dataset.component = "Pagination";
+  nav.setAttribute("aria-label", "Pagination");
+  nav.setAttribute("data-ghe-search-list", "");
+  const steps = document.createElement("div");
+  steps.className = source?.firstElementChild?.className || "prc-Pagination-TablePaginationSteps-cAXs3";
+  const linkClass = source?.querySelector('[data-component="Pagination.Page"]')?.className ||
+    "prc-Pagination-Page-Etgqf";
+  steps.setAttribute("data-hidden-viewport-ranges", "");
+  nav.append(steps);
+
+  function addLink(target, label, type, text) {
+    const originalLink = type !== "Page" && source?.querySelector('[data-component="Pagination.' + type + '"]');
+    const link = originalLink && copyCard(originalLink, original.href) || document.createElement("a");
+    link.className = linkClass;
+    link.dataset.component = "Pagination." + type;
+    if (!link.textContent) link.textContent = text;
+    link.setAttribute("aria-label", label);
+    if (target < 1 || target > pages) {
+      link.removeAttribute("href");
+      link.setAttribute("aria-disabled", "true");
+    } else {
+      link.removeAttribute("aria-disabled");
+      link.href = pageUrl(original, target).href;
+    }
+    if (type === "Page" && page === target) link.setAttribute("aria-current", "page");
+    if (type !== "Page") link.rel = type === "PreviousPage" ? "prev" : "next";
+    steps.append(link);
+  }
+
+  addLink(page - 1, "Previous Page", "PreviousPage", "Previous");
+  let last = 0;
+  for (const value of [...new Set([1, page - 2, page - 1, page, page + 1, page + 2, pages])]
+    .filter(value => value >= 1 && value <= pages).sort((a, b) => a - b)) {
+    if (value > last + 1) {
+      const ellipsis = document.createElement("span");
+      ellipsis.className = linkClass;
+      ellipsis.dataset.component = "Pagination.Page";
+      ellipsis.textContent = "…";
+      ellipsis.setAttribute("role", "presentation");
+      steps.append(ellipsis);
+    }
+    addLink(value, "Page " + value, "Page", String(value));
+    last = value;
+  }
+  addLink(page + 1, "Next Page", "NextPage", "Next");
+  return nav;
 }
 
 // Copy GitHub's card structure without attaching scripts or remote behavior.

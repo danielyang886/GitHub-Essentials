@@ -1,6 +1,9 @@
-import { copyCard, nextPage, repositoryRows, resultArea } from "./native-results.mjs";
+import { createMerge, mergedPage, repositoryOrder } from "./merge.mjs";
+import { addLanguageFacets, copyCard, pageUrl, paginationFor, readResultPage, resultArea,
+  searchOrder } from "./native-results.mjs";
 
 const { enabledKey, repositoryQuery } = globalThis.gheSearchScope;
+const retryKey = "gheRepositorySearchRetryAt";
 const toggle = document.createElement("button");
 toggle.id = "ghe-cross-language-toggle";
 toggle.className = "ghe-button";
@@ -47,11 +50,10 @@ toggle.addEventListener("click", async event => {
 function restore() {
   if (!active) return;
   active.abort.abort();
-  active.more?.disconnect();
-  for (const row of active.added) row.remove();
-  active.createdList?.remove();
-  active.area.empty?.removeAttribute("data-ghe-search-replaced");
+  for (const node of active.added) node.remove();
+  for (const node of active.hidden) node.removeAttribute("data-ghe-search-replaced");
   const nativeList = active.area.list;
+  nativeList?.removeAttribute("data-ghe-combined-active");
   if (nativeList?.getAttribute("translate") === "no") {
     if (active.previousTranslate === null) nativeList.removeAttribute("translate");
     else nativeList.setAttribute("translate", active.previousTranslate);
@@ -63,82 +65,160 @@ function isCurrent(state) {
   return enabled && active === state && location.href === state.original.href && state.slot.isConnected;
 }
 
-async function getPage(url, abort) {
+async function request(url, signal, credentials, accept) {
+  if (Date.now() < retryAt) throw new Error("GitHub search is cooling down.");
   const response = await fetch(url, {
-    credentials: "omit", referrerPolicy: "no-referrer", redirect: "error",
-    headers: { Accept: "text/html" },
-    signal: AbortSignal.any([abort.signal, AbortSignal.timeout(8000)])
+    credentials, referrerPolicy: "no-referrer", redirect: "error",
+    headers: { Accept: accept },
+    signal: AbortSignal.any([signal, AbortSignal.timeout(8000)])
   });
   if (response.status === 403 || response.status === 429) {
     const header = response.headers.get("retry-after");
     const retry = header === null ? 0 : Number.isFinite(Number(header)) ?
       Date.now() + Number(header) * 1000 : Date.parse(header);
-    retryAt = Math.max(Date.now() + 60000, retry || 0);
+    const reset = Number(response.headers.get("x-ratelimit-reset")) * 1000;
+    retryAt = Math.max(Date.now() + 60000, retry || 0, reset || 0);
+    void chrome.storage.local.set({ [retryKey]: retryAt }).catch(() => {});
   }
-  if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) return;
-  const template = document.createElement("template");
-  template.innerHTML = await response.text();
-  const area = resultArea(template.content);
-  const initialPath = area?.app.getAttribute("initial-path");
-  if (initialPath && new URL(initialPath, url).href === url.href) return area;
+  if (!response.ok || !response.headers.get("content-type")?.includes(accept)) {
+    throw new Error("GitHub search could not be loaded.");
+  }
+  return response;
 }
 
-async function addPage(state, page) {
-  if (!isCurrent(state) || Date.now() < retryAt) return;
-  const url = new URL(state.original);
-  url.searchParams.set("q", state.variant);
-  if (page > 1) url.searchParams.set("p", String(page));
-  else if (url.searchParams.has("p")) url.searchParams.set("p", "1");
-  url.searchParams.delete("page");
-  const donor = await getPage(url, state.abort);
-  if (!donor?.list || !isCurrent(state)) return;
-
-  const fragment = document.createDocumentFragment();
-  let last;
-  for (const { key, row } of repositoryRows(donor.list)) {
-    if (state.nativeSeen.has(key)) continue;
-    const seenOn = state.supplementalSeen.get(key);
-    if (seenOn !== undefined && seenOn !== state.page) continue;
-    if (state.inserted.has(key)) continue;
-    const card = copyCard(row, state.original.href);
-    if (!card) continue;
-    card.setAttribute("data-ghe-search-row", "");
-    card.setAttribute("translate", "no");
-    state.inserted.add(key);
-    state.supplementalSeen.set(key, state.page);
-    state.added.push(card);
-    fragment.append(card);
-    last = card;
+async function forkCounts(url, rows, order, signal) {
+  if (!rows.length) return;
+  const api = new URL("https://api.github.com/search/repositories");
+  api.searchParams.set("q", url.searchParams.get("q"));
+  api.searchParams.set("page", url.searchParams.get("p") || "1");
+  api.searchParams.set("per_page", "10");
+  api.searchParams.set("sort", "forks");
+  api.searchParams.set("order", order.ascending ? "asc" : "desc");
+  const response = await request(api, signal, "omit", "application/json");
+  const body = await response.json();
+  const counts = new Map(body.items?.map(item => [String(item.id), item.forks_count]));
+  for (const { id, item } of rows) {
+    item.forks_count = counts.get(id);
+    if (!Number.isFinite(item.forks_count)) throw new Error("GitHub fork counts could not be matched.");
   }
-  if (!last) return;
-  if (!state.area.list && !state.createdList) {
-    const list = document.createElement("div");
-    list.className = donor.list.className;
-    list.setAttribute("data-testid", "results-list");
-    list.setAttribute("data-ghe-search-list", "");
-    list.setAttribute("translate", "no");
-    state.area.empty.before(list);
-    state.area.empty.setAttribute("data-ghe-search-replaced", "");
-    state.createdList = list;
-  }
-  (state.area.list || state.createdList).append(fragment);
+}
 
-  const next = nextPage(donor.app, url);
-  if (next && !nextPage(state.area.app, state.original)) {
-    state.more = new IntersectionObserver(entries => {
-      if (!entries.some(entry => entry.isIntersecting)) return;
-      state.more.disconnect();
-      void addPage(state, next).catch(() => {});
+async function getPage(state, query, page, credentials, order) {
+  const url = pageUrl(state.original, page, query);
+  const signal = state.abort.signal;
+  let data;
+  if (query === state.original.searchParams.get("q") && page === state.page) {
+    data = readResultPage(state.area, url);
+  }
+  if (!data) {
+    const response = await request(url, signal, credentials, "text/html");
+    const template = document.createElement("template");
+    template.innerHTML = await response.text();
+    data = readResultPage(resultArea(template.content), url);
+  }
+  if (data && order?.field === "forks") await forkCounts(url, data.rows, order, signal);
+  return data;
+}
+
+function hide(state, node) {
+  node.setAttribute("data-ghe-search-replaced", "");
+  state.hidden.push(node);
+}
+
+function showCount(state, result) {
+  const value = new Intl.NumberFormat(document.documentElement.lang || "en").format(result.total);
+  const count = result.approximate ? "≥" + value : value;
+  const app = state.area.app;
+  const accessible = app.querySelector("#search-results-count");
+  const visible = app.querySelector('[data-testid="search-sub-header"] [class^="inlineDisplay__"]');
+  const sidebar = app.querySelector('[data-active="true"] [data-testid="resolved-count-label"]');
+  const mobile = app.querySelector('[data-testid="type-switcher"] [data-testid="resolved-count-label"]');
+
+  for (const [element, text] of [[accessible, count + " results"], [visible, count + " results"],
+    [sidebar, count], [mobile, count]]) {
+    if (!element) continue;
+    const replacement = element.cloneNode(false);
+    replacement.removeAttribute("id");
+    replacement.removeAttribute("data-react-autofocus");
+    replacement.textContent = text;
+    if (result.approximate) replacement.title = "At least " + value + " matching repositories";
+    element.after(replacement);
+    hide(state, element);
+    state.added.push(replacement);
+  }
+}
+
+function render(state, result) {
+  const { list, empty, pagination } = state.area;
+  const slot = list || empty;
+  if (result.rows.length && result.listClass) {
+    const rows = result.rows.map(({ row }) => {
+      const card = copyCard(row, state.original.href);
+      card.setAttribute("data-ghe-search-row", "");
+      return card;
     });
-    state.more.observe(last);
+    if (list) {
+      for (const row of list.children) hide(state, row);
+      list.append(...rows);
+      state.added.push(...rows);
+      list.setAttribute("data-ghe-combined-active", "");
+    } else {
+      const combined = document.createElement("div");
+      combined.className = result.listClass;
+      combined.setAttribute("data-testid", "results-list");
+      combined.setAttribute("data-ghe-search-list", "");
+      combined.setAttribute("data-ghe-combined-active", "");
+      combined.setAttribute("translate", "no");
+      combined.append(...rows);
+      empty.before(combined);
+      state.added.push(combined);
+      hide(state, empty);
+    }
   }
+  if (pagination) hide(state, pagination);
+  const nav = paginationFor(state.original, state.page, result.pages, result.pagination || pagination);
+  if (nav) {
+    nav.addEventListener("click", event => {
+      if (!pagination || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target.closest("a[href]");
+      if (!link) return;
+      const targetPage = new URL(link.href).searchParams.get("p") || "1";
+      const native = [...pagination.querySelectorAll("a[href]")].find(anchor =>
+        new URL(anchor.href).searchParams.get("p") === targetPage);
+      if (!native) return;
+      event.preventDefault();
+      native.click();
+    });
+    if (pagination) pagination.before(nav);
+    else slot.after(nav);
+    state.added.push(nav);
+  }
+  showCount(state, result);
+  state.added.push(...addLanguageFacets(state.area.app, result.languageGroups || [result.languageGroup], state.original));
 }
 
 async function supplement(state, query) {
   const result = await chrome.runtime.sendMessage({ type: "ghe-repository-search", href: state.original.href });
-  if (result?.query !== query || !result.variant || !isCurrent(state)) return;
-  state.variant = result.variant;
-  await addPage(state, state.page);
+  if (result?.query !== query || !result.groups || !isCurrent(state)) return;
+  const signedIn = Boolean(document.querySelector('meta[name="user-login"]')?.content);
+  const queries = signedIn ? [query, ...result.groups.separate] : result.groups.combined;
+  const order = searchOrder(state.original);
+  const load = (value, page, mergeOrder) =>
+    getPage(state, value, page, signedIn && value === query ? "same-origin" : "omit", mergeOrder);
+
+  let output;
+  if (queries.length === 1) {
+    output = await load(queries[0], state.page);
+  } else {
+    const compare = repositoryOrder(order);
+    if (!compare) return;
+    state.session.merge ||= createMerge(queries);
+    output = await mergedPage(state.session.merge, state.page, compare,
+      (value, page) => load(value, page, order), state.abort.signal);
+    if (queries.includes(query) &&
+        state.session.merge.streams.every(stream => stream.query === query || stream.total === 0)) return;
+  }
+  if (output && (output.rows.length || !state.area.list) && isCurrent(state)) render(state, output);
 }
 
 function sync() {
@@ -154,22 +234,14 @@ function sync() {
 
   const { list, empty } = area;
   const slot = list || empty;
-  const rows = repositoryRows(list);
-  const row = rows[0]?.row;
+  const row = list?.firstElementChild;
   if (active?.original.href === original.href && active.slot === slot && active.row === row) return;
   restore();
-  if (!slot?.isConnected) return;
   const page = Number(original.searchParams.get("p") || original.searchParams.get("page") || "1");
-  const base = new URL(original);
-  base.searchParams.delete("p");
-  base.searchParams.delete("page");
-  base.searchParams.sort();
-  if (session?.key !== base.href) {
-    session = { key: base.href, nativeSeen: new Set(), supplementalSeen: new Map() };
-  }
-  for (const { key } of rows) session.nativeSeen.add(key);
+  const key = pageUrl(original, 1).href;
+  if (session?.key !== key) session = { key };
   active = {
-    ...session, area, slot, row, original, page, abort: new AbortController(), added: [], inserted: new Set(),
+    session, area, slot, row, original, page, abort: new AbortController(), added: [], hidden: [],
     previousTranslate: list?.getAttribute("translate")
   };
   list?.setAttribute("translate", "no");
@@ -185,11 +257,15 @@ function scheduleSync() {
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "local" || !(enabledKey in changes)) return;
+  if (area !== "local") return;
+  if (retryKey in changes) retryAt = Math.max(retryAt, Number(changes[retryKey].newValue) || 0);
+  if (!(enabledKey in changes)) return;
   enabled = changes[enabledKey].newValue === true;
   scheduleSync();
 });
-enabled = (await chrome.storage.local.get(enabledKey))[enabledKey] === true;
+const prefs = await chrome.storage.local.get([enabledKey, retryKey]);
+enabled = prefs[enabledKey] === true;
+retryAt = Math.max(retryAt, Number(prefs[retryKey]) || 0);
 new MutationObserver(scheduleSync).observe(document.body, {
   childList: true, subtree: true, attributes: true, attributeFilter: ["open", "aria-expanded"]
 });

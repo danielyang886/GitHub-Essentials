@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { buildSearchQueries } from "../src/search/query.mjs";
-import { repositoryKey } from "../src/search/native-results.mjs";
+import { buildSearchQueries, groupRepositoryQueries, repositoryQueryGroups } from "../src/search/query.mjs";
+import { repositoryKey, searchOrder } from "../src/search/native-results.mjs";
+import { createMerge, mergedPage, repositoryOrder } from "../src/search/merge.mjs";
 import { createAzureTranslator } from "./azure-translator.mjs";
-import { bilingualSource } from "../src/search/translation/language.mjs";
+import { querySource } from "../src/search/translation/language.mjs";
+import { languages as productLanguages, technicalTerms } from "../src/search/translation/terms.mjs";
 import { createLocalTranslator } from "./libretranslate.mjs";
 import "../src/search/scope.js";
 
@@ -287,21 +289,101 @@ assert.deepEqual(await buildSearchQueries(sampleTexts.en, { source: "en", langua
   { language: "en", query: sampleTexts.en }, { language: "es", query: sampleTexts.es }
 ]);
 
-assert.equal(await bilingualSource(["task queue"]), "en");
-assert.equal(await bilingualSource(["event-driven architecture"]), "en");
-assert.equal(await bilingualSource(["数据库备份"]), "zh-Hans");
-assert.equal(await bilingualSource(["GitHub 日志", "脱敏处理"]), "zh-Hans");
-assert.equal(await bilingualSource(["タスクキュー"]), undefined);
-assert.equal(await bilingualSource(["日本語"]), undefined);
-assert.equal(await bilingualSource(["情報処理"]), undefined);
-assert.equal(await bilingualSource(["東京大学 GitHub"]), undefined);
-assert.equal(await bilingualSource(["文本分析"]), undefined);
-assert.equal(await bilingualSource(["задача"]), undefined);
-assert.equal(await bilingualSource(["gestión de archivos"]), undefined);
-assert.equal(await bilingualSource(["gestionnaire de fichiers"], async () => ({
+for (const [text, expected] of [["task queue", "en"], ["文本分析", "zh-Hans"], ["タスクキュー", "ja"],
+  ["задача", "ru"], ["작업 큐", "ko"], ["คิวงาน", "th"], ["طابور المهام", "ar"], ["कार्य कतार", "hi"]]) {
+  assert.equal(await querySource([text], productLanguages), expected);
+}
+assert.equal(await querySource(["gestionnaire de fichiers"], productLanguages, async () => ({
   isReliable: true, languages: [{ language: "fr" }]
-})), undefined);
-assert.equal(await bilingualSource([]), undefined);
+})), "fr");
+for (const [text, hint, expected] of [
+  ["copia de seguridad incremental", "es", "es"], ["sauvegarde incrémentielle", "fr", "fr"],
+  ["przyrostowa kopia zapasowa", "pl", "pl"], ["incremental backup", "id", "en"]
+]) {
+  assert.equal(await querySource([text], productLanguages, async () => ({
+    isReliable: false, languages: [{ language: hint, percentage: 100 }]
+  })), expected);
+}
+assert.equal(await querySource([], productLanguages), undefined);
+
+const productTerms = technicalTerms(["task queue"]).translations;
+const isKnownTerm = text => Boolean(technicalTerms([text]));
+assert.equal(productLanguages.length, 17);
+for (const [source, [term]] of productTerms) {
+  for (const quote of ["", '"']) {
+    const input = `in:description ${quote}${term}${quote} stars:>=5`;
+    const planned = await buildSearchQueries(input, {
+      languages: productLanguages, isKnownTerm, translateBatch: ({ texts }) => technicalTerms(texts)
+    });
+    assert.equal(planned.length, 17, source);
+    assert.deepEqual(planned[0], { language: source, query: input });
+    for (const [target, [translation]] of productTerms) {
+      assert.ok(planned.some(item => item.language === target &&
+        item.query === `in:description ${quote}${translation}${quote} stars:>=5`), source + " → " + target);
+    }
+    const groups = groupRepositoryQueries(planned.map(plan => plan.query), isKnownTerm);
+    assert.equal(groups.length, 3, source);
+    for (const query of groups) {
+      assert.ok(query.startsWith("in:description ") && query.endsWith(" stars:>=5"));
+      assert.ok(query.split(" OR ").length <= 6);
+    }
+    for (const [translation] of productTerms.values()) {
+      assert.ok(groups.some(query => query.includes(quote + translation + quote)), translation);
+    }
+  }
+}
+for (const term of ["database backup", "incremental backup", "rate limiter", "cache invalidation", "static site generator",
+  "event-driven architecture", "password manager", "file manager", "unit testing", "load balancer",
+  "command line interface", "dependency injection"]) {
+  const definition = technicalTerms([term]);
+  assert.equal(definition.translations.size, productLanguages.length);
+  for (const [translation] of definition.translations.values()) {
+    const result = await buildSearchQueries('"' + translation + '" in:description', {
+      languages: productLanguages, isKnownTerm, translateBatch: ({ texts }) => technicalTerms(texts)
+    });
+    // Identical terms in two languages are sent once.
+    assert.equal(result.length, new Set([...definition.translations.values()].map(([value]) =>
+      value.toLowerCase())).size, translation);
+  }
+}
+assert.deepEqual(groupRepositoryQueries(["task queue language:Go", "任务队列 language:Go"]),
+  ['("task queue" OR "任务队列") language:Go']);
+assert.deepEqual(repositoryQueryGroups("task queue language:Go", ["任务队列 language:Go", "coda di attività language:Go"]),
+  { combined: ["task queue language:Go", '("任务队列" OR "coda di attività") language:Go'],
+    separate: ['("任务队列" OR "coda di attività") language:Go'] });
+assert.deepEqual(groupRepositoryQueries(["task queue AND cache", "任务队列 AND 缓存"]),
+  ["task queue AND cache", "任务队列 AND 缓存"]);
+const order = searchOrder(new URL("https://github.com/search?q=queue+sort%3Astars-asc&type=repositories"));
+assert.deepEqual(order, { field: "stars", ascending: true });
+assert.deepEqual(searchOrder(new URL("https://github.com/search?q=%22sort%3Aupdated%22&s=forks&o=desc")),
+  { field: "forks", ascending: false });
+
+const objectFor = stars => ({ id: String(stars), key: "/example/" + stars, rank: stars,
+  item: { followers: stars } });
+const streams = new Map([
+  ["original", [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 22]],
+  ["translated", [2, 3, 4, 6, 8, 10, 11, 12, 14, 16, 18, 20, 22]]
+]);
+const loads = [];
+const load = (query, page) => {
+  loads.push([query, page]);
+  const values = streams.get(query);
+  return { rows: values.slice((page - 1) * 10, page * 10).map(objectFor),
+    pages: Math.ceil(values.length / 10), total: values.length };
+};
+const merge = createMerge([...streams.keys()]);
+const signal = new AbortController().signal;
+const page = number => mergedPage(merge, number, repositoryOrder(order), load, signal);
+assert.deepEqual((await page(1)).rows.map(row => Number(row.id)), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+assert.deepEqual(loads, [["original", 1], ["translated", 1]]);
+assert.deepEqual((await page(2)).rows.map(row => Number(row.id)), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+const last = await page(3);
+assert.deepEqual(last.rows.map(row => Number(row.id)), [22]);
+assert.equal(last.total, 21);
+assert.equal(last.approximate, false);
+assert.deepEqual((await page(2)).rows.map(row => Number(row.id)), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+assert.ok(repositoryOrder({ field: "best-match" })(objectFor(1), objectFor(2)) < 0);
+assert.ok(repositoryOrder({ field: "stars", ascending: false })(objectFor(1), objectFor(2)) > 0);
 
 assert.equal(repositoryKey("/Example/Queue"), "/example/queue");
 assert.equal(repositoryKey("https://github.com/example/QUEUE/?q=ignored"), "/example/queue");
