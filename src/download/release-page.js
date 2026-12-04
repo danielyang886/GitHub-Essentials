@@ -1,6 +1,8 @@
 const GHEReleasePage = (() => {
   "use strict";
 
+  const { deviceOS, isRootScript, officialDownload, releaseGroup } = globalThis.GHEDownloadMatch;
+
   function releaseCard(container, base) {
     const fragment = container.querySelector('include-fragment[src*="/releases/expanded_assets/"]');
     if (!fragment) return null;
@@ -89,9 +91,8 @@ const GHEReleasePage = (() => {
     }
     if (first) {
       const primary = await group(first, first.latest || first === marked ? first.tag_name : null);
-      if (primary?.direct) return { groups: [primary], direct: primary.direct };
-      if (specific && primary?.choices.length) {
-        return { groups: [primary], more: true, notice };
+      if (primary?.choices.length && (specific || !platform || primary.choices.some(choice => choice.rank > 0))) {
+        return { groups: [primary], direct: !notice && primary.direct, notice };
       }
     }
 
@@ -103,8 +104,13 @@ const GHEReleasePage = (() => {
     const candidates = [primary, ...(tag ? [latest] : releases.slice(0, 4))];
     const cards = candidates.filter((release, i) => release &&
       candidates.findIndex(item => item?.tag_name === release.tag_name) === i);
-    const groups = (await Promise.all(cards.map(release => group(release, latest?.tag_name))))
-      .filter(value => value?.choices.length);
+    const groups = [];
+    for (const release of cards) {
+      const value = await group(release, latest?.tag_name);
+      if (!value?.choices.length) continue;
+      groups.push(value);
+      if (!tag && !value.prerelease && value.choices.some(choice => choice.rank > 0)) break;
+    }
     const primaryGroup = groups.find(value => value.tag === primary?.tag_name);
     const sourceTag = tag || primary?.tag_name;
     let official = null;
@@ -123,8 +129,11 @@ const GHEReleasePage = (() => {
           prerelease: Boolean(primary?.prerelease), choices });
       }
     }
-    return { groups, direct: !notice && primaryGroup?.direct, official, source: !primaryGroup && !official,
-      sourceTag, more: Boolean(notice || tag || releases.length >= 4), notice };
+    const compatible = tag ? primaryGroup : groups.find(value => !value.prerelease &&
+      value.choices.some(choice => choice.rank > 0));
+    const choice = compatible || groups[0];
+    return { groups: choice ? [choice] : [], direct: !notice && compatible?.direct,
+      official, source: !primaryGroup && !official, sourceTag, notice };
   }
 
   return { find };

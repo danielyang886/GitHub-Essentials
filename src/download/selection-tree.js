@@ -1,6 +1,6 @@
 "use strict";
 
-async function selectedFiles({ owner, repo, ref, path, kind }) {
+export async function selectedFiles({ owner, repo, ref, path, kind }, readApi, GitHubApiError) {
   const isObjectId = value => typeof value === "string" && /^[0-9a-f]{40}$/i.test(value);
   const validPath = value => typeof value === "string" && value.split("/").every(part =>
     part && part !== "." && part !== ".." && !/^[a-z]:/i.test(part) && !/[\\\x00-\x1f\x7f]/.test(part));

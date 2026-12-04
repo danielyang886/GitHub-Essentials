@@ -1,4 +1,7 @@
-importScripts("match.js", "selection-tree.js", "../search/scope.js", "../search/background.js");
+import "./match.js";
+import { selectedFiles } from "./selection-tree.js";
+
+const { deviceOS, isRootScript, officialDownload, releaseGroup } = globalThis.GHEDownloadMatch;
 
 class GitHubApiError extends Error {}
 
@@ -82,9 +85,9 @@ async function findDownloads({ owner, repo, tag, os, arch }) {
   }
 
   // GitHub's Latest designation can refer to a release outside the recent page.
-  const marked = await read("/releases/latest", true);
+  const marked = !tag && await read("/releases/latest", true);
   const markedGroup = marked && !marked.draft && apiReleaseGroup(marked, path, marked.tag_name, platform, arch);
-  if (markedGroup?.direct && (!tag || markedGroup.tag === tag)) {
+  if (markedGroup?.choices.some(choice => choice.rank > 0) || (!platform && markedGroup?.choices.length)) {
     return { groups: [markedGroup], direct: markedGroup.direct };
   }
   const page = !notice && (tag ? await read("/releases/tags/" + encodeURIComponent(tag), true) :
@@ -121,8 +124,11 @@ async function findDownloads({ owner, repo, tag, os, arch }) {
     source = !official;
   }
 
-  const more = Boolean(notice || (tag ? latest && latest.tag_name !== tag : recent.length === 4));
-  return { groups, direct: !notice && primaryGroup?.direct, official, source, sourceTag, more, notice };
+  const compatible = tag ? primaryGroup : groups.find(group => !group.prerelease &&
+    group.choices.some(choice => choice.rank > 0));
+  const choice = compatible || groups[0];
+  return { groups: choice ? [choice] : [], direct: !notice && compatible?.direct,
+    official, source, sourceTag, notice };
 }
 
 function apiReleaseGroup(release, path, latest, os, arch) {
@@ -134,7 +140,7 @@ function apiReleaseGroup(release, path, latest, os, arch) {
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (!["quick-download", "selected-download"].includes(message?.type) || !isRepositoryRequest(message, sender)) return false;
-  const request = message.type === "quick-download" ? findDownloads(message) : selectedFiles(message);
+  const request = message.type === "quick-download" ? findDownloads(message) : selectedFiles(message, readApi, GitHubApiError);
   request.then(reply, error => reply({ error: error.message, webFallback: error instanceof GitHubApiError }));
   return true;
 });

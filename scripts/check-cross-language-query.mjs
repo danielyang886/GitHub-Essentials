@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { buildSearchQueries } from "../src/search/query.mjs";
-import { mergeRepositoryResults, nativeRepositoryResults } from "../src/search/repositories.mjs";
+import { repositoryKey } from "../src/search/native-results.mjs";
 import { createAzureTranslator } from "./azure-translator.mjs";
 import { bilingualSource } from "../src/search/translation/language.mjs";
 import { createLocalTranslator } from "./libretranslate.mjs";
@@ -21,12 +21,20 @@ repositorySearch.searchParams.set("q", queryWithFilters);
 repositorySearch.searchParams.set("type", "repositories");
 const { repositoryQuery } = globalThis.gheSearchScope;
 assert.equal(repositoryQuery(repositorySearch), queryWithFilters);
-for (const [key, value] of [["type", "issues"], ["page", "2"], ["s", "stars"], ["q", "task queue is:private"],
-  ["q", "task queue visibility:internal"], ["q", "task queue sort:stars"], ["q", "a".repeat(257)]]) {
+for (const [key, value] of [["type", "issues"], ["p", "-2"], ["q", "task queue is:private"],
+  ["q", 'task queue visibility:"internal"'], ["q", "a".repeat(257)]]) {
   const outside = new URL(repositorySearch);
   outside.searchParams.set(key, value);
   assert.equal(repositoryQuery(outside), null);
 }
+for (const [key, value] of [["type", "Repositories"], ["p", "2"], ["s", "stars"], ["o", "asc"]]) {
+  const supported = new URL(repositorySearch);
+  supported.searchParams.set(key, value);
+  assert.equal(repositoryQuery(supported), queryWithFilters);
+}
+const sortedQuery = new URL(repositorySearch);
+sortedQuery.searchParams.set("q", "task queue sort:stars-asc");
+assert.equal(repositoryQuery(sortedQuery), "task queue sort:stars-asc");
 assert.equal(repositoryQuery("https://example.com/search?q=hello&type=repositories"), null);
 
 for (const source of languages) {
@@ -287,32 +295,13 @@ assert.equal(bilingualSource(["タスクキュー"]), undefined);
 assert.equal(bilingualSource(["задача"]), undefined);
 assert.equal(bilingualSource([]), undefined);
 
-const ranked = mergeRepositoryResults([
-  { language: "en", items: [{ id: 1 }, { id: 3 }, { id: 1 }, { full_name: "missing/id" }] },
-  { language: "zh-Hans", items: [{ id: 2 }, { id: 3 }] },
-  { language: "es", items: [] }
-]);
-assert.deepEqual(ranked.map(result => result.item.id), [3, 1, 2]);
-assert.deepEqual(ranked[0].matches, [{ language: "en", rank: 2 }, { language: "zh-Hans", rank: 2 }]);
-assert.deepEqual(ranked[1].matches, [{ language: "en", rank: 1 }]);
+assert.equal(repositoryKey("/Example/Queue"), "/example/queue");
+assert.equal(repositoryKey("https://github.com/example/QUEUE/?q=ignored"), "/example/queue");
+assert.equal(repositoryKey("//other.example/example/queue"), undefined);
+assert.equal(repositoryKey("/Example/Queue/issues"), undefined);
+assert.equal(repositoryKey(undefined), undefined);
 
-const nativeRoute = {
-  logged_in: false, type: "repositories", page: 1, result_count: 1, errors: [],
-  sign_in_path: `/login?${new URLSearchParams({ return_to: repositorySearch.href })}`,
-  results: [{ public: true, repo: { repository: { id: 4, owner_login: "example", name: "queue" } } }]
-};
-const nativeResults = route => nativeRepositoryResults({ blackbirdSearchRoute: route }, repositorySearch);
-assert.deepEqual(nativeResults(nativeRoute), { incomplete: false, items: [{ id: 4, full_name: "example/queue" }] });
-assert.deepEqual(nativeResults({ ...nativeRoute, results: [], result_count: 0, warn_limited_results: true }),
-  { incomplete: true, items: [] });
-for (const changes of [{ logged_in: true }, { logged_in: undefined }, { page: 2 }, { type: "issues" },
-  { sign_in_path: "/login?return_to=%2Fsearch%3Fq%3Dstale%26type%3Drepositories" },
-  { sign_in_path: "/login?return_to=https%3A%2F%2Fexample.com" }, { sign_in_path: "http://[" }, { results: [] },
-  { results: [{ ...nativeRoute.results[0], public: false }] }, { results: [{}] }]) {
-  assert.equal(nativeResults({ ...nativeRoute, ...changes }), undefined);
-}
-
-console.log("Verified query preservation, symmetric language planning, batching, fallback, and repository ranking.");
+console.log("Verified query preservation, symmetric language planning, batching, fallback, and GitHub repository identity.");
 
 const repositoryResults = new Map();
 async function searchRepositories(query) {
@@ -338,10 +327,10 @@ async function searchRepositories(query) {
 async function compareRepositories([original, ...supplemental], references) {
   const native = await searchRepositories(original.query);
   const nativeIds = new Set(native.items.map(({ id }) => id));
-  const lists = [{ language: original.language, items: native.items }];
+  const merged = new Map(native.items.map(item => [item.id, item]));
   for (const { language, query } of supplemental) {
     const other = await searchRepositories(query);
-    lists.push({ language, items: other.items });
+    for (const item of other.items) if (!merged.has(item.id)) merged.set(item.id, item);
     const added = other.items.filter(({ id }) => !nativeIds.has(id));
     const referenceQuery = references?.get(language);
     let reference;
@@ -362,11 +351,7 @@ async function compareRepositories([original, ...supplemental], references) {
       reference
     }));
   }
-  const merged = mergeRepositoryResults(lists);
-  assert.deepEqual(new Set(merged.map(({ item }) => item.id)), new Set(lists.flatMap(({ items }) =>
-    items.map(item => item.id))));
-  console.log(JSON.stringify({ source: original.language, uniqueResults: merged.length,
-    ranked: merged.slice(0, 5).map(({ item, matches }) => ({ repository: item.full_name, matches })) }));
+  console.log(JSON.stringify({ source: original.language, uniqueResults: merged.size }));
 }
 
 async function queryMyMemory(text, source, target) {

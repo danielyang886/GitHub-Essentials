@@ -1,29 +1,31 @@
-import { buildSearchQueries } from "./query.mjs";
-import { mergeRepositoryResults, nativeRepositoryResults } from "./repositories.mjs";
+import { copyCard, nextPage, repositoryRows, resultArea } from "./native-results.mjs";
 
-const { enabledKey, languages, repositoryQuery } = globalThis.gheSearchScope;
-const labels = { en: "English", "zh-Hans": "简体中文" };
+const { enabledKey, repositoryQuery } = globalThis.gheSearchScope;
 const toggle = document.createElement("button");
 toggle.id = "ghe-cross-language-toggle";
 toggle.className = "ghe-button";
 toggle.type = "button";
 toggle.textContent = "文/A";
-toggle.setAttribute("aria-label", "Cross-language repository search preview");
+toggle.setAttribute("aria-label", "Cross-language repository search");
 
 let enabled = false;
 let changing = false;
-let current;
+let active;
+let session;
 let frame;
+let retryAt = 0;
 
-async function send(operation, args = {}) {
-  const reply = await chrome.runtime.sendMessage({ type: "ghe-repository-search", operation, ...args });
-  if (!reply || reply.error) throw new Error(reply?.error || "The search preview is unavailable.");
-  return reply.data;
-}
-
-function updateToggle() {
+function placeToggle() {
   toggle.setAttribute("aria-pressed", String(enabled));
-  toggle.title = `Cross-language search preview · ${enabled ? "On" : "Off"}`;
+  toggle.title = "Cross-language search · " + (enabled ? "On" : "Off");
+  const anchors = 'input[aria-label="Search or jump to"], query-builder input[role="combobox"], ' +
+    'header button[aria-haspopup="dialog"][aria-label$=", type / to search"], button[data-target="qbsearch-input.inputButton"]';
+  const visible = [...document.querySelectorAll(anchors)].filter(element => element.getClientRects().length);
+  const input = visible.find(element => element.tagName === "INPUT");
+  const header = window.innerWidth >= 800 ? visible.find(element => element.tagName === "BUTTON") : undefined;
+  const anchor = input || header?.parentElement;
+  if (!anchor) toggle.remove();
+  else if (anchor.nextElementSibling !== toggle) anchor.after(toggle);
 }
 
 toggle.addEventListener("click", async event => {
@@ -42,149 +44,136 @@ toggle.addEventListener("click", async event => {
   }
 });
 
-function placeToggle() {
-  updateToggle();
-  const anchors = 'input[aria-label="Search or jump to"], query-builder input[role="combobox"], ' +
-    'header button[aria-haspopup="dialog"][aria-label$=", type / to search"], button[data-target="qbsearch-input.inputButton"]';
-  const visible = [...document.querySelectorAll(anchors)].filter(element => element.getClientRects().length);
-  const input = visible.find(element => element.tagName === "INPUT");
-  const header = window.innerWidth >= 800 ? visible.find(element => element.tagName === "BUTTON") : undefined;
-  const anchor = input || header?.parentElement;
-  if (!anchor) toggle.remove();
-  else if (anchor.nextElementSibling !== toggle) anchor.after(toggle);
-}
-
-function makePreview(query, resultsHost) {
-  const section = document.createElement("section");
-  section.id = "ghe-search-preview";
-  section.setAttribute("aria-labelledby", "ghe-search-preview-title");
-  const title = document.createElement("h2");
-  title.id = "ghe-search-preview-title";
-  title.textContent = "Cross-language repository preview";
-  const notice = document.createElement("p");
-  notice.setAttribute("role", "status");
-  notice.textContent = "Translating your search…";
-  section.append(title, notice);
-  resultsHost.before(section);
-  return { query, section, notice };
-}
-
-function stillCurrent(preview) {
-  return enabled && current === preview && repositoryQuery(location.href) === preview.query;
-}
-
-function readNativeResults() {
-  const app = document.querySelector('main > react-app[app-name="blackbird-search"]');
-  const data = app?.querySelector(':scope > script[data-target="react-app.embeddedData"]');
-  if (!data) return;
-  let payload;
-  try {
-    payload = JSON.parse(data.textContent)?.payload;
-  } catch {
-    return;
+function restore() {
+  if (!active) return;
+  active.abort.abort();
+  active.more?.disconnect();
+  for (const row of active.added) row.remove();
+  active.createdList?.remove();
+  active.area.empty?.removeAttribute("data-ghe-search-replaced");
+  const nativeList = active.area.list;
+  if (nativeList?.getAttribute("translate") === "no") {
+    if (active.previousTranslate === null) nativeList.removeAttribute("translate");
+    else nativeList.setAttribute("translate", active.previousTranslate);
   }
-  const results = nativeRepositoryResults(payload, location.href);
-  if (!results) return;
-
-  const descriptions = new Map([...app.querySelectorAll('[data-testid="results-list"] h3 .search-title a[href]')]
-    .map(link => [link.getAttribute("href"), link.closest("h3").nextElementSibling?.querySelector(".search-match")?.textContent]));
-  for (const item of results.items) item.description = descriptions.get(`/${item.full_name}`);
-  return results;
+  active = undefined;
 }
 
-function showResults(preview, runs) {
-  const supplemental = runs.slice(1);
-  const hasAdditional = supplemental.some(run => run.items.length);
-  if (!hasAdditional) {
-    preview.notice.textContent = "No public repositories matched the translated search.";
-    return;
-  }
-
-  const repositories = mergeRepositoryResults(runs);
-  const list = document.createElement("ol");
-  const trailing = document.createElement("ol");
-  const visibleCount = 4;
-  trailing.start = visibleCount + 1;
-  for (const [index, { item, matches }] of repositories.entries()) {
-    const row = document.createElement("li");
-    const link = document.createElement("a");
-    link.href = new URL(`/${item.full_name}`, location.origin).href;
-    link.textContent = item.full_name;
-    const sources = document.createElement("span");
-    sources.className = "ghe-search-sources";
-    sources.textContent = matches.map(({ language }) => labels[language]).join(" · ");
-    row.append(link, sources);
-    if (item.description) {
-      const description = document.createElement("p");
-      description.textContent = item.description;
-      row.append(description);
-    }
-    (index < visibleCount ? list : trailing).append(row);
-  }
-  preview.section.append(list);
-  if (trailing.childElementCount) {
-    const details = document.createElement("details");
-    const summary = document.createElement("summary");
-    summary.textContent = `Show ${trailing.childElementCount} more matches`;
-    details.append(summary, trailing);
-    preview.section.append(details);
-  }
-  preview.notice.textContent = `${repositories.length} public repository matches across the original and translated searches.` +
-    (runs.some(run => run.incomplete) ? " GitHub returned partial results." : "");
+function isCurrent(state) {
+  return enabled && active === state && location.href === state.original.href && state.slot.isConnected;
 }
 
-async function loadPreview(preview) {
-  try {
-    let translationError;
-    const plans = await buildSearchQueries(preview.query, {
-      languages,
-      async translateBatch({ texts }) {
-        try {
-          if (!stillCurrent(preview)) return;
-          const result = await send("translate", { texts });
-          if (result) return { source: result.source, translations: new Map([[result.target, result.texts]]) };
-        } catch (error) {
-          translationError = error;
-        }
-      }
+async function getPage(url, abort) {
+  const response = await fetch(url, {
+    credentials: "omit", referrerPolicy: "no-referrer", redirect: "error",
+    headers: { Accept: "text/html" },
+    signal: AbortSignal.any([abort.signal, AbortSignal.timeout(8000)])
+  });
+  if (response.status === 403 || response.status === 429) {
+    const header = response.headers.get("retry-after");
+    const retry = header === null ? 0 : Number.isFinite(Number(header)) ?
+      Date.now() + Number(header) * 1000 : Date.parse(header);
+    retryAt = Math.max(Date.now() + 60000, retry || 0);
+  }
+  if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) return;
+  const template = document.createElement("template");
+  template.innerHTML = await response.text();
+  const area = resultArea(template.content);
+  const initialPath = area?.app.getAttribute("initial-path");
+  if (initialPath && new URL(initialPath, url).href === url.href) return area;
+}
+
+async function addPage(state, page) {
+  if (!isCurrent(state) || Date.now() < retryAt) return;
+  const url = new URL(state.original);
+  url.searchParams.set("q", state.variant);
+  if (page > 1) url.searchParams.set("p", String(page));
+  else if (url.searchParams.has("p")) url.searchParams.set("p", "1");
+  url.searchParams.delete("page");
+  const donor = await getPage(url, state.abort);
+  if (!donor?.list || !isCurrent(state)) return;
+
+  const fragment = document.createDocumentFragment();
+  let last;
+  for (const { key, row } of repositoryRows(donor.list)) {
+    if (state.nativeSeen.has(key)) continue;
+    const seenOn = state.supplementalSeen.get(key);
+    if (seenOn !== undefined && seenOn !== state.page) continue;
+    if (state.inserted.has(key)) continue;
+    const card = copyCard(row, state.original.href);
+    if (!card) continue;
+    card.setAttribute("data-ghe-search-row", "");
+    card.setAttribute("translate", "no");
+    state.inserted.add(key);
+    state.supplementalSeen.set(key, state.page);
+    state.added.push(card);
+    fragment.append(card);
+    last = card;
+  }
+  if (!last) return;
+  if (!state.area.list && !state.createdList) {
+    const list = document.createElement("div");
+    list.className = donor.list.className;
+    list.setAttribute("data-testid", "results-list");
+    list.setAttribute("data-ghe-search-list", "");
+    list.setAttribute("translate", "no");
+    state.area.empty.before(list);
+    state.area.empty.setAttribute("data-ghe-search-replaced", "");
+    state.createdList = list;
+  }
+  (state.area.list || state.createdList).append(fragment);
+
+  const next = nextPage(donor.app, url);
+  if (next && !nextPage(state.area.app, state.original)) {
+    state.more = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      state.more.disconnect();
+      void addPage(state, next).catch(() => {});
     });
-    if (!stillCurrent(preview)) return;
-    if (translationError) throw translationError;
-    if (plans.length < 2) {
-      preview.notice.textContent = "No usable English or Simplified Chinese search was generated. GitHub’s results are below.";
-      return;
-    }
-
-    preview.notice.textContent = "Finding public repositories in English and Simplified Chinese…";
-    const native = readNativeResults();
-    const runs = [];
-    for (const { language, query } of plans) {
-      if (!stillCurrent(preview)) return;
-      const cached = runs.length === 0 ? native : undefined;
-      runs.push({ language, ...(cached ?? await send("repositories", { query })) });
-    }
-    if (stillCurrent(preview)) showResults(preview, runs);
-  } catch (error) {
-    if (stillCurrent(preview)) preview.notice.textContent = `${error.message} GitHub’s results are below.`;
+    state.more.observe(last);
   }
+}
+
+async function supplement(state, query) {
+  const result = await chrome.runtime.sendMessage({ type: "ghe-repository-search" });
+  if (result?.query !== query || !result.variant || !isCurrent(state)) return;
+  state.variant = result.variant;
+  await addPage(state, state.page);
 }
 
 function sync() {
   placeToggle();
-  const query = enabled && repositoryQuery(location.href);
-  const resultsHost = query && document.querySelector('main > react-app, main [data-testid="results-list"]');
-  if (!resultsHost) {
-    current?.section.remove();
-    current = undefined;
+  const original = new URL(location.href);
+  const query = enabled && repositoryQuery(original);
+  const area = query && resultArea(document);
+  if (!area) {
+    restore();
+    if (!enabled) session = undefined;
     return;
   }
-  if (current?.query === query) {
-    if (current.section.nextElementSibling !== resultsHost) resultsHost.before(current.section);
-    return;
+
+  const { list, empty } = area;
+  const slot = list || empty;
+  const rows = repositoryRows(list);
+  const row = rows[0]?.row;
+  if (active?.original.href === original.href && active.slot === slot && active.row === row) return;
+  restore();
+  if (!slot?.isConnected) return;
+  const page = Number(original.searchParams.get("p") || original.searchParams.get("page") || "1");
+  const base = new URL(original);
+  base.searchParams.delete("p");
+  base.searchParams.delete("page");
+  base.searchParams.sort();
+  if (session?.key !== base.href) {
+    session = { key: base.href, nativeSeen: new Set(), supplementalSeen: new Map() };
   }
-  current?.section.remove();
-  current = makePreview(query, resultsHost);
-  void loadPreview(current);
+  for (const { key } of rows) session.nativeSeen.add(key);
+  active = {
+    ...session, area, slot, row, original, page, abort: new AbortController(), added: [], inserted: new Set(),
+    previousTranslate: list?.getAttribute("translate")
+  };
+  list?.setAttribute("translate", "no");
+  void supplement(active, query).catch(() => {});
 }
 
 function scheduleSync() {
@@ -204,6 +193,7 @@ enabled = (await chrome.storage.local.get(enabledKey))[enabledKey] === true;
 new MutationObserver(scheduleSync).observe(document.body, {
   childList: true, subtree: true, attributes: true, attributeFilter: ["open", "aria-expanded"]
 });
+document.addEventListener("turbo:before-cache", restore);
 for (const event of ["turbo:load", "turbo:render", "turbo:frame-load", "pjax:end"]) {
   document.addEventListener(event, scheduleSync);
 }

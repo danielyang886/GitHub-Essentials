@@ -38,31 +38,27 @@ function releaseGroup(release, assets, latest, os, arch) {
     const systems = platforms.filter(([, pattern, extension]) => pattern.test(tokens) || extension.test(name));
     if (systems.length !== 1 || systems[0][0] !== os) return 0;
     const target = assetArchitecture(tokens);
-    if (target === "universal" || (arch && target === arch)) return 2;
+    if (arch && target === arch) return 3;
+    if (target === "universal") return 2;
     return !target || !arch ? 1 : 0;
   }
   const choices = assets.filter(({ name }) => !isSidecar(name))
     .map(({ name, url }) => ({ name, url, rank: rank(name) }));
-  choices.sort((a, b) => b.rank - a.rank);
-  const matching = choices.filter(choice => choice.rank > 0);
-  const [first] = matching;
-  const direct = matching.length === 1 && first.rank === 2 && !release.prerelease &&
+  const userSetup = choice => /usersetup[-_. ].*\.exe$/i.test(choice.name);
+  choices.sort((a, b) => b.rank - a.rank || Number(userSetup(b)) - Number(userSetup(a)));
+  const [first, second] = choices;
+  const direct = first?.rank >= 2 && first.rank !== second?.rank && !release.prerelease &&
     /\.(?:exe|msi|msix(?:bundle)?|appx(?:bundle)?|dmg|pkg|appimage|apk|zip|7z|tgz|tar\.(?:gz|xz|bz2|zst))$/i.test(first.name) &&
     !/\b(?:src|source|sources|ubuntu|debian|alpine|fedora|musl|glibc)\b/i.test(first.name.replaceAll("_", "-"));
 
-  // Install scope still counts when deciding whether a download is unambiguous.
-  const machineSetups = new Set(choices.filter(({ name }) => /usersetup[-_. ].*\.exe$/i.test(name))
-    .map(({ name }) => name.replace(/usersetup(?=[-_. ])/i, match => match.slice(4))));
-  const visible = choices.filter(({ name }) => !machineSetups.has(name)).slice(0, 12)
-    .map(({ name, url }) => ({ name, url }));
   return { tag, latest: tag === latest, prerelease: release.prerelease,
-    choices: visible, moreFiles: choices.length > visible.length, direct: direct ? first.url : null };
+    choices, direct: direct ? first.url : null };
 }
 
 function deviceOS(value) {
   if (/android/i.test(value)) return "Android";
   if (/iphone|ipad|ios/i.test(value)) return "iOS";
-  if (/^win/i.test(value)) return "Windows";
+    if (/^win/i.test(value)) return "Windows";
   if (/^mac/i.test(value)) return "macOS";
   if (/linux/i.test(value)) return "Linux";
   return "";
@@ -89,3 +85,5 @@ function officialDownload(homepage, links) {
   }
   return /(?:^|\/)downloads?(?:\/|\.html?$|$)/i.test(site.pathname) ? { url: site.href } : null;
 }
+
+globalThis.GHEDownloadMatch = { deviceOS, isRootScript, officialDownload, releaseGroup };

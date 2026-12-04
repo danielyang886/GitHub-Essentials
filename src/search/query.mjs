@@ -6,7 +6,7 @@ const QUOTED = /"(?:\\[\s\S]|[^"\\])*"/gu;
 const REPOSITORY_QUALIFIERS = new Set([
   "archived", "created", "deployable", "deployed", "followers", "fork", "forks", "good-first-issues", "has",
   "help-wanted-issues", "in", "is", "language", "license", "mirror", "org", "pushed", "repo", "size", "stars",
-  "template", "topic", "topics", "user"
+  "sort", "template", "topic", "topics", "user", "visibility"
 ]);
 const QUALIFIER = /^-?([a-z][\w.-]*):\S/i;
 const UNSPACED_PHRASE = /^[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Thai}\p{M}]+$/u;

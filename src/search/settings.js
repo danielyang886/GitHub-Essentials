@@ -7,7 +7,7 @@
     button.disabled = true;
     try {
       await chrome.storage.local.set({ [enabledKey]: true });
-      status.textContent = "Preview enabled. Return to GitHub and submit a repository search.";
+      status.textContent = "Enabled. Return to GitHub and submit a repository search.";
     } catch (error) {
       status.textContent = error.message;
       button.disabled = false;

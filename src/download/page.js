@@ -69,7 +69,7 @@
     return link;
   }
 
-  function alternateLinks(repository, tag, { source, official, more }) {
+  function alternateLinks(repository, tag, { source, official }) {
     const base = `/${repository.owner}/${repository.repo}`;
     const links = [];
     if (official) links.push({ href: official.href, label: "Official downloads" });
@@ -77,7 +77,7 @@
       const ref = tag ? "refs/tags/" + tag.split("/").map(encodeURIComponent).join("/") : "HEAD";
       links.push({ href: `${base}/archive/${ref}.zip`, label: "Source code (ZIP)", download: true });
     }
-    if (more) links.push({ href: `${base}/releases`, label: "All releases on GitHub" });
+    links.push({ href: `${base}/releases`, label: "All releases on GitHub" });
     return links;
   }
 
@@ -104,7 +104,7 @@
     }
   }
 
-  function showPanel(message, groups, alternatives) {
+  function showPanel(message, group, alternatives) {
     closePanel();
     const dialog = document.createElement("section");
     dialog.id = panelId;
@@ -131,13 +131,9 @@
     status.textContent = message || "";
     dialog.append(header, status);
 
-    for (const group of groups) {
-      const details = document.createElement("details");
-      details.open = group === groups[0];
-      const summary = document.createElement("summary");
-      summary.textContent = group.tag + (group.latest ? " · Latest" : group.prerelease ? " · Pre-release" : "");
+    function fileList(choices) {
       const list = document.createElement("ul");
-      for (const choice of group.choices) {
+      for (const choice of choices) {
         const item = document.createElement("li");
         const link = downloadLink(choice.url.href, choice.name);
         link.textContent = choice.name;
@@ -150,14 +146,35 @@
         item.append(link);
         list.append(item);
       }
-      details.append(summary, list);
-      if (group.allFiles) {
-        const all = document.createElement("a");
-        all.href = group.allFiles;
-        all.textContent = "View all files on GitHub";
-        details.append(all);
+      return list;
+    }
+    if (group) {
+      const version = document.createElement("p");
+      version.textContent = group.tag + (group.latest ? " · Latest" : group.prerelease ? " · Pre-release" : "");
+      dialog.append(version);
+      const [first] = group.choices;
+      const matches = group.choices.length === 1 || first.kind === "script" ? group.choices :
+        group.choices.filter(choice => choice.rank > 0 && choice.rank === first.rank);
+      const preferred = matches.slice(0, 5);
+      if (preferred.length) dialog.append(fileList(preferred));
+      const other = group.choices.filter(choice => !preferred.includes(choice));
+      if (other.length || group.allFiles) {
+        const details = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = preferred.length ? "Other files" : "Available files";
+        details.append(summary);
+        details.addEventListener("toggle", () => {
+          if (!details.open || details.childElementCount > 1) return;
+          if (other.length) details.append(fileList(other));
+          if (group.allFiles) {
+            const all = document.createElement("a");
+            all.href = group.allFiles;
+            all.textContent = "View all files on GitHub";
+            details.append(all);
+          }
+        });
+        dialog.append(details);
       }
-      dialog.append(details);
     }
     for (const { href, label, download } of alternatives) {
       const link = download ? downloadLink(href, "") : document.createElement("a");
@@ -208,7 +225,7 @@
           const kind = assetKind(url, repository);
           if (kind && asset.name) choices.push({ ...asset, url, kind });
         }
-        const allFiles = group.moreFiles ? `/${repository.owner}/${repository.repo}/releases/tag/${encodeURIComponent(group.tag)}` : null;
+        const allFiles = group.moreFiles ? `/${repository.owner}/${repository.repo}/releases/tag/${GHEWeb.encodePath(group.tag)}` : null;
         if (choices.length) groups.push({ ...group, choices, allFiles });
       }
       const direct = groups[0]?.choices.find(choice => choice.kind === "release" && choice.url.href === result.direct);
@@ -218,13 +235,11 @@
       }
       const official = safeUrl(result.official?.url);
       const source = result.source || (!groups.length && !official);
-      const visibleGroups = groups.slice(0, 2);
-      const more = result.more || groups.length === 0 || groups.length > visibleGroups.length;
-      const alternatives = alternateLinks(repository, result.sourceTag, { source, official, more });
-      showPanel(result.notice, visibleGroups, alternatives);
+      const alternatives = alternateLinks(repository, result.sourceTag, { source, official });
+      showPanel(result.notice, groups[0], alternatives);
     } catch {
-      if (current()) showPanel("Could not check releases. Try again.", [],
-        alternateLinks(repository, tag, { source: true, more: true }));
+      if (current()) showPanel("Could not check releases. Try again.", null,
+        alternateLinks(repository, tag, { source: true }));
     } finally {
       if (current()) {
         button.removeAttribute("aria-busy");
