@@ -30,6 +30,44 @@ function assetArchitecture(name) {
   return arches.size === 1 ? [...arches][0] : "";
 }
 
+function installationPreference(name) {
+  const format = name.match(/\.(?:tar\.\w+|\w+)$/)?.[0].toLowerCase() || "";
+  const stem = name.slice(0, name.length - format.length)
+    .replace(/([a-z\d])([A-Z])/g, "$1-$2").toLowerCase().replace(/[_ ]+/g, "-");
+  const user = /\b(?:user-?(?:setup|installer)|per-user|current-user)\b/;
+  const system = /\b(?:(?:system|machine)-?(?:setup|installer)|machine-?wide|per-machine|all-?users)\b/;
+  const portable = /\b(?:portable|stand-?alone|no-?install)\b/;
+  const family = stem.replace(user, "-").replace(system, "-").replace(portable, "-")
+    .replace(/\b(?:setup|installer|install|windows|win(?:32|64)?|msvc|mac(?:osx?)?|osx|darwin|linux|android|ios|x86-64|x64|amd64|aarch64|arm64|x86|i[3-6]86|universal2?|noarch|anycpu)\b/g, "-")
+    .replace(/[-.]+/g, "-").replace(/^-|-$/g, "");
+  if (portable.test(stem)) return { family, priority: format === ".exe" || format === ".zip" ? 1 : 0 };
+  if (user.test(stem)) return { family, priority: 8 };
+  if (system.test(stem)) return { family, priority: 2 };
+  if (/\b(?:setup|installer|install)\b/.test(stem)) return { family, priority: 7 };
+  if (/^\.(?:exe|dmg|appimage|apk)$/.test(format)) return { family, priority: 6 };
+  if (/^\.(?:msi|msix(?:bundle)?|appx(?:bundle)?|pkg|deb|rpm|flatpak(?:ref)?)$/.test(format)) {
+    return { family, priority: 5 };
+  }
+  return { family, priority: format === ".zip" ? 4 : 3 };
+}
+
+function preferredFiles(choices) {
+  const [first] = choices;
+  if (!first || choices.length === 1 || first.kind === "script") return choices;
+  if (!first.rank) return [];
+  const families = new Map();
+  for (const choice of choices) {
+    if (choice.rank !== first.rank) break;
+    const { family, priority } = installationPreference(choice.name);
+    // Group only files whose names still identify the same product after removing packaging details.
+    const key = family || choice.name;
+    const best = families.get(key);
+    if (!best || priority > best.priority) families.set(key, { priority, choices: [choice] });
+    else if (priority === best.priority) best.choices.push(choice);
+  }
+  return [...families.values()].flatMap(group => group.choices);
+}
+
 function releaseGroup(release, assets, latest, os, arch) {
   const tag = release.tag_name;
   function rank(name) {
@@ -44,8 +82,7 @@ function releaseGroup(release, assets, latest, os, arch) {
   }
   const choices = assets.filter(({ name }) => !isSidecar(name))
     .map(({ name, url }) => ({ name, url, rank: rank(name) }));
-  const userSetup = choice => /usersetup[-_. ].*\.exe$/i.test(choice.name);
-  choices.sort((a, b) => b.rank - a.rank || Number(userSetup(b)) - Number(userSetup(a)));
+  choices.sort((a, b) => b.rank - a.rank);
   const [first, second] = choices;
   const direct = first?.rank >= 2 && first.rank !== second?.rank && !release.prerelease &&
     /\.(?:exe|msi|msix(?:bundle)?|appx(?:bundle)?|dmg|pkg|appimage|apk|zip|7z|tgz|tar\.(?:gz|xz|bz2|zst))$/i.test(first.name) &&
@@ -86,4 +123,4 @@ function officialDownload(homepage, links) {
   return /(?:^|\/)downloads?(?:\/|\.html?$|$)/i.test(site.pathname) ? { url: site.href } : null;
 }
 
-globalThis.GHEDownloadMatch = { deviceOS, isRootScript, officialDownload, releaseGroup };
+globalThis.GHEDownloadMatch = { deviceOS, isRootScript, officialDownload, preferredFiles, releaseGroup };

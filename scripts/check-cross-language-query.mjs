@@ -287,13 +287,21 @@ assert.deepEqual(await buildSearchQueries(sampleTexts.en, { source: "en", langua
   { language: "en", query: sampleTexts.en }, { language: "es", query: sampleTexts.es }
 ]);
 
-assert.equal(bilingualSource(["task queue"]), "en");
-assert.equal(bilingualSource(["event-driven architecture"]), "en");
-assert.equal(bilingualSource(["数据库备份"]), "zh-Hans");
-assert.equal(bilingualSource(["GitHub 日志", "脱敏"]), "zh-Hans");
-assert.equal(bilingualSource(["タスクキュー"]), undefined);
-assert.equal(bilingualSource(["задача"]), undefined);
-assert.equal(bilingualSource([]), undefined);
+assert.equal(await bilingualSource(["task queue"]), "en");
+assert.equal(await bilingualSource(["event-driven architecture"]), "en");
+assert.equal(await bilingualSource(["数据库备份"]), "zh-Hans");
+assert.equal(await bilingualSource(["GitHub 日志", "脱敏处理"]), "zh-Hans");
+assert.equal(await bilingualSource(["タスクキュー"]), undefined);
+assert.equal(await bilingualSource(["日本語"]), undefined);
+assert.equal(await bilingualSource(["情報処理"]), undefined);
+assert.equal(await bilingualSource(["東京大学 GitHub"]), undefined);
+assert.equal(await bilingualSource(["文本分析"]), undefined);
+assert.equal(await bilingualSource(["задача"]), undefined);
+assert.equal(await bilingualSource(["gestión de archivos"]), undefined);
+assert.equal(await bilingualSource(["gestionnaire de fichiers"], async () => ({
+  isReliable: true, languages: [{ language: "fr" }]
+})), undefined);
+assert.equal(await bilingualSource([]), undefined);
 
 assert.equal(repositoryKey("/Example/Queue"), "/example/queue");
 assert.equal(repositoryKey("https://github.com/example/QUEUE/?q=ignored"), "/example/queue");

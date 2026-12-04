@@ -152,10 +152,7 @@
       const version = document.createElement("p");
       version.textContent = group.tag + (group.latest ? " · Latest" : group.prerelease ? " · Pre-release" : "");
       dialog.append(version);
-      const [first] = group.choices;
-      const matches = group.choices.length === 1 || first.kind === "script" ? group.choices :
-        group.choices.filter(choice => choice.rank > 0 && choice.rank === first.rank);
-      const preferred = matches.slice(0, 5);
+      const preferred = GHEDownloadMatch.preferredFiles(group.choices).slice(0, 5);
       if (preferred.length) dialog.append(fileList(preferred));
       const other = group.choices.filter(choice => !preferred.includes(choice));
       if (other.length || group.allFiles) {

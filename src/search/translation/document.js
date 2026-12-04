@@ -1,4 +1,4 @@
-import { bilingualSource } from "./language.mjs";
+import { bilingualScript } from "./language.mjs";
 
 let queue = Promise.resolve();
 
@@ -23,18 +23,17 @@ function runWorker(direction, texts) {
   });
 }
 
-async function translate(texts) {
-  const source = bilingualSource(texts);
-  if (!source) return {};
+async function translate(source, texts) {
+  if (source !== "en" && source !== "zh-Hans") return {};
   const target = source === "en" ? "zh-Hans" : "en";
   const outputs = await runWorker(source === "en" ? "en-zh" : "zh-en", texts);
-  if (bilingualSource(outputs) !== target) return {};
+  if (bilingualScript(outputs.join(" ")) !== target) return {};
   return { translation: { source, target, texts: outputs } };
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (message?.type !== "ghe-translate-on-device" || sender.id !== chrome.runtime.id || sender.tab) return false;
-  const job = queue.then(() => translate(message.texts));
+  const job = queue.then(() => translate(message.source, message.texts));
   queue = job.then(() => {}, () => {});
   job.then(reply, () => reply({ failed: true }));
   return true;

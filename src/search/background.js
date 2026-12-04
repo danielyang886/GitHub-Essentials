@@ -33,9 +33,9 @@ import { bilingualSource } from "./translation/language.mjs";
     }
   }
 
-  async function translate(texts) {
+  async function translate(source, texts) {
     await openTranslator();
-    const reply = await chrome.runtime.sendMessage({ type: "ghe-translate-on-device", texts });
+    const reply = await chrome.runtime.sendMessage({ type: "ghe-translate-on-device", source, texts });
     if (!reply || reply.failed) throw new Error("Translation failed.");
     return reply.translation;
   }
@@ -46,9 +46,10 @@ import { bilingualSource } from "./translation/language.mjs";
     const job = buildSearchQueries(query, {
       languages,
       async translateBatch({ texts }) {
-        if (!bilingualSource(texts)) return;
         try {
-          const result = await translate(texts);
+          const source = await bilingualSource(texts, chrome.i18n.detectLanguage);
+          if (!source) return;
+          const result = await translate(source, texts);
           if (result) return { source: result.source, translations: new Map([[result.target, result.texts]]) };
         } catch {
           failed = true;
@@ -70,8 +71,10 @@ import { bilingualSource } from "./translation/language.mjs";
   }
 
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
-    if (message?.type !== "ghe-repository-search" || sender.frameId !== 0 || !sender.url) return false;
-    const query = repositoryQuery(sender.url);
+    if (message?.type !== "ghe-repository-search" || sender.id !== chrome.runtime.id || sender.frameId !== 0 ||
+        sender.origin !== "https://github.com" || typeof message.href !== "string" || !URL.canParse(message.href)) return false;
+    // Chromium may report the original sender URL after a same-document navigation.
+    const query = repositoryQuery(message.href);
     if (!query) return false;
     handle(query).then(reply, () => reply(null));
     return true;

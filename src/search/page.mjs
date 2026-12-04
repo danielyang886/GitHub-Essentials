@@ -135,7 +135,7 @@ async function addPage(state, page) {
 }
 
 async function supplement(state, query) {
-  const result = await chrome.runtime.sendMessage({ type: "ghe-repository-search" });
+  const result = await chrome.runtime.sendMessage({ type: "ghe-repository-search", href: state.original.href });
   if (result?.query !== query || !result.variant || !isCurrent(state)) return;
   state.variant = result.variant;
   await addPage(state, state.page);
@@ -198,5 +198,6 @@ for (const event of ["turbo:load", "turbo:render", "turbo:frame-load", "pjax:end
   document.addEventListener(event, scheduleSync);
 }
 window.addEventListener("popstate", scheduleSync);
+window.navigation?.addEventListener("currententrychange", scheduleSync);
 window.addEventListener("resize", scheduleSync);
 sync();
