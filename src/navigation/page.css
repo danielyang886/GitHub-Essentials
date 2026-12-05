@@ -4,14 +4,15 @@
   align-self: center;
   justify-self: start;
   flex: none;
-  gap: 4px;
-  margin-inline: 6px;
+  gap: var(--controlStack-small-gap-spacious, 8px);
 }
 
 #ghe-history-navigation button {
   display: grid;
-  width: 28px;
-  height: 28px;
+  box-sizing: border-box;
+  width: var(--ghe-history-width, 32px);
+  height: var(--ghe-history-height, 32px);
+  border-radius: var(--ghe-history-radius, 6px);
   padding: 0;
   place-items: center;
 }
@@ -23,4 +24,38 @@
   background: var(--ghe-surface);
   border-color: var(--borderColor-muted);
   cursor: default;
+}
+
+.HeaderMktg [class*="topRow__"]:has(.ghe-history-marketing) { justify-content: flex-start; }
+.HeaderMktg [class*="topRow__"]:has(.ghe-history-marketing) [class*="toggleSlot__"] { order: 0; }
+.HeaderMktg [class*="topRow__"]:has(.ghe-history-marketing) [class*="MobileAuthAction__"] {
+  order: 3;
+  margin-inline-start: auto;
+}
+.HeaderMktg [class*="LogoSlot__"]:has(.ghe-history-marketing) {
+  width: auto;
+  justify-content: flex-start;
+  gap: var(--controlStack-small-gap-spacious, 8px);
+}
+
+@media (min-width: 1012px) {
+  .HeaderMktg:has(.ghe-history-marketing) [class*="toggleSlot__"] {
+    display: flex;
+    flex: none;
+    margin-inline-end: var(--controlStack-small-gap-spacious, 8px);
+  }
+
+  .HeaderMktg:has(.ghe-history-marketing) button[aria-label="Toggle navigation"] {
+    display: inline-grid;
+    box-sizing: border-box;
+    width: 32px;
+    height: 32px;
+    place-items: center;
+    border: 1px solid var(--borderColor-default, currentColor);
+    border-radius: 6px;
+  }
+
+  .HeaderMktg:has(.ghe-history-marketing):not(:has(button[aria-label="Toggle navigation"][aria-expanded="true"])) nav[aria-label="Global"] {
+    display: none;
+  }
 }

@@ -47,15 +47,36 @@
     forward.disabled = !history.canGoForward;
   }
 
+  let nativeMenu;
+  const sizes = new ResizeObserver(copyMenuSize);
+  function copyMenuSize() {
+    const style = nativeMenu && getComputedStyle(nativeMenu);
+    const visible = nativeMenu?.offsetWidth > 0;
+    group.style.setProperty("--ghe-history-width", visible ? style.width : "32px");
+    group.style.setProperty("--ghe-history-height", visible ? style.height : "32px");
+    group.style.setProperty("--ghe-history-radius", visible ? style.borderRadius : "6px");
+  }
+
   function mount() {
-    if (group.isConnected) return;
-    const marketingLogo = document.querySelector('header.HeaderMktg a[aria-label="Homepage"]');
-    if (marketingLogo?.getClientRects().length) {
-      marketingLogo.parentElement.after(group);
-      return;
-    }
+    const marketing = document.querySelector("header.HeaderMktg");
     const start = document.querySelector(".AppHeader-globalBar-start, header.GlobalNav > div");
-    start?.prepend(group);
+    const logo = start?.querySelector('a[href="/"], a[aria-label="Homepage"]') ||
+      marketing?.querySelector('a[aria-label="Homepage"]');
+    if (!logo) return group.remove();
+    const marketingHeader = marketing?.contains(logo);
+    const menu = marketingHeader ? marketing.querySelector('button[aria-label="Toggle navigation"]') :
+      start?.querySelector('button[aria-label*="navigation"], button[aria-haspopup]');
+    if (menu !== nativeMenu) {
+      sizes.disconnect();
+      nativeMenu = menu;
+      if (menu) sizes.observe(menu);
+      copyMenuSize();
+    }
+
+    group.classList.toggle("ghe-history-marketing", Boolean(marketingHeader));
+    let slot = logo;
+    if (!marketingHeader) while (slot.parentElement !== start) slot = slot.parentElement;
+    if (slot.previousElementSibling !== group) slot.before(group);
   }
 
   const observer = new MutationObserver(mount);
@@ -63,11 +84,13 @@
     observer.disconnect();
     if (!displayModes.some(mode => mode.matches)) {
       group.remove();
+      sizes.disconnect();
+      nativeMenu = undefined;
       return;
     }
     syncButtons();
     mount();
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.documentElement, { childList: true, subtree: true });
   }
 
   for (const mode of displayModes) mode.addEventListener("change", syncDisplay);

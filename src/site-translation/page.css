@@ -1,0 +1,36 @@
+#ghe-site-translation {
+  position: fixed;
+  z-index: 990;
+  inset-inline-end: 12px;
+  inset-block-end: 12px;
+  color: var(--ghe-text);
+  font-size: 13px;
+}
+
+#ghe-site-translation summary {
+  display: block;
+  width: max-content;
+  margin-inline-start: auto;
+  padding: 5px 9px;
+  list-style: none;
+}
+
+#ghe-site-translation form {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: end;
+  gap: 8px;
+  width: min(240px, calc(100vw - 24px));
+  box-sizing: border-box;
+  margin-top: 6px;
+  padding: 10px;
+  background: var(--ghe-surface);
+  border: 1px solid var(--ghe-accent-border);
+  border-radius: 6px;
+  box-shadow: var(--shadow-floating-medium, 0 8px 24px #1f232828);
+}
+
+#ghe-site-translation label { display: grid; min-width: 0; }
+#ghe-site-translation :is(select, button) { min-height: 28px; }
+#ghe-site-translation :is(output, button[type="button"]) { grid-column: 1 / -1; }
+#ghe-site-translation output:empty { display: none; }

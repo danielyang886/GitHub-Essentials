@@ -53,10 +53,9 @@ export const packs = {
     ["models/en-ja/llmaat_finetune10M_qe8_f2_ApiGGQIwTKuF9i_k3n9Q2Q/exported/trgvocab.enja.spm.gz", 431278, 827144, "3b3d9f8f3a034d98d0a476f1794fa79c01e4e98a967ceb6777a66ba2d03ec1e1"]
   ],
   "en-ko": [
-    ["models/en-ko/cjk_retrain_base-memory_GP50C3MpQ9apCWZOW-f3PA/exported/model.enko.intgemm.alphas.bin.gz", 33738001, 43849787, "ffe5ef2ce3f2e944055e35310bab186f6a70d533a0ee4394adf716a0e383afbb"],
-    ["models/en-ko/cjk_retrain_base-memory_GP50C3MpQ9apCWZOW-f3PA/exported/lex.50.50.enko.s2t.bin.gz", 3471311, 6449612, "96efba97d4bb93ab362e5569bea0f115184d2f68d63b67305ee663c18e32fbeb"],
-    ["models/en-ko/cjk_retrain_base-memory_GP50C3MpQ9apCWZOW-f3PA/exported/srcvocab.enko.spm.gz", 402480, 791280, "8d4e3141868efd410eb86c2b60d41aa6bc6b46e4c4b2c0b85e3792493c69d802"],
-    ["models/en-ko/cjk_retrain_base-memory_GP50C3MpQ9apCWZOW-f3PA/exported/trgvocab.enko.spm.gz", 412614, 815353, "2ece21b28dd7022d36127d17423a74dabf544787dfc1cf614f7b565f93a4a1d3"]
+    ["models/en-ko/cjk_hplt2_Fzrv_XPwTs6KVNkktUeuOA/exported/model.enko.intgemm.alphas.bin.gz", 45488445, 59504955, "1c310a79b61b8824b2eb26b045db043d92722f3e66ea06998f7c89f48da9f6bc"],
+    ["models/en-ko/cjk_hplt2_Fzrv_XPwTs6KVNkktUeuOA/exported/lex.50.50.enko.s2t.bin.gz", 3697379, 6676356, "7734265822ce315c72334ad538e698ab3900ab8e8f04bd43768d0aecad6b6df7"],
+    ["models/en-ko/cjk_hplt2_Fzrv_XPwTs6KVNkktUeuOA/exported/vocab.enko.spm.gz", 706904, 1406926, "709bf0e425345e0e92ce41ed84348a1296a2107c92bdb6624404450ffecbd1f9"]
   ],
   "en-pl": [
     ["models/en-pl/retrain_hr_fix_names_YmTlfuUsSKCbUp75UXaUuw/exported/model.enpl.intgemm.alphas.bin.gz", 22577447, 31561787, "b0b59716bcc8f46b8dc6ab5c32a2732acaad42a5a6d9ae9b472526a1bb0d71d4"],

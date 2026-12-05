@@ -3,6 +3,7 @@ import { modelFiles } from "./model-cache.mjs";
 import { technicalTerms } from "./terms.mjs";
 
 let queue = Promise.resolve();
+let pageQueue = Promise.resolve();
 let cancellation = new AbortController();
 const jobs = new Map();
 let engine;
@@ -54,12 +55,71 @@ async function browserTranslation(sourceLanguage, targetLanguage, texts, request
   }
 }
 
+const targetScripts = {
+  ar: /\p{sc=Arabic}/u, hi: /\p{sc=Devanagari}/u, ja: /[\p{sc=Hiragana}\p{sc=Katakana}]/u,
+  ko: /\p{sc=Hangul}/u, ru: /\p{sc=Cyrillic}/u, th: /\p{sc=Thai}/u,
+  "zh-Hans": /\p{sc=Han}/u
+};
+
+function matchesTargetScript(output, target) {
+  if (typeof output !== "string" || !output.trim()) return false;
+  if ((output.match(/\p{L}/gu)?.length || 0) < 8) return true;
+  if (target === "zh-Hans" && targetScripts.ja.test(output)) return false;
+  return (targetScripts[target] || /\p{sc=Latin}/u).test(output);
+}
+
 async function translatePair(source, target, texts, signal) {
   const ready = await browserTranslation(source, target, texts, signal).catch(() => undefined);
-  if (ready) return ready;
+  if (ready?.every(text => matchesTargetScript(text, target))) return ready;
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(75000)]);
   const [files, module] = await Promise.all([modelFiles(source, target, timeout), compiledEngine()]);
   return runWorker(files, texts, module, signal);
+}
+
+async function translatePage(items, target) {
+  const result = items.map(({ source, text }) => source === target ? text : null);
+  const groups = new Map();
+  items.forEach(({ source, text }, index) => {
+    if (!source || source === target) return;
+    if (!groups.has(source)) groups.set(source, []);
+    groups.get(source).push({ text, index });
+  });
+
+  const pending = [...groups];
+  const throughEnglish = [];
+  async function nextGroup() {
+    while (pending.length) {
+      const [source, group] = pending.shift();
+      try {
+        const signal = AbortSignal.timeout(160000);
+        const texts = group.map(item => item.text);
+        const usesPivot = source !== "en" && target !== "en";
+        const direct = usesPivot && await browserTranslation(source, target, texts, signal).catch(() => undefined);
+        const output = direct && direct.every(text => matchesTargetScript(text, target)) ? direct :
+          await translatePair(source, usesPivot ? "en" : target, texts, signal);
+        const final = !usesPivot || output === direct;
+        group.forEach(({ index }, offset) => {
+          const text = output[offset];
+          if (!matchesTargetScript(text, final ? target : "en")) return;
+          if (final) result[index] = text;
+          else throughEnglish.push({ index, text });
+        });
+      } catch { /* A failed language group keeps its original text. */ }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(3, pending.length) }, nextGroup));
+  if (throughEnglish.length) {
+    try {
+      const texts = [...new Set(throughEnglish.map(item => item.text))];
+      const output = await translatePair("en", target, texts, AbortSignal.timeout(100000));
+      const translated = new Map(texts.map((text, index) => [text, output[index]]));
+      for (const { index, text } of throughEnglish) {
+        const value = translated.get(text);
+        if (matchesTargetScript(value, target)) result[index] = value;
+      }
+    } catch { /* Source text remains available if the target model fails. */ }
+  }
+  return result;
 }
 
 async function detectSource(fallback, texts, targets) {
@@ -120,6 +180,12 @@ async function translate(fallback, texts, targets, signal, notify) {
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id || sender.tab || !message) return false;
+  if (message.type === "ghe-translate-page-batch") {
+    const job = pageQueue.then(() => translatePage(message.items, message.target));
+    pageQueue = job.catch(() => {});
+    job.then(reply, () => reply(null));
+    return true;
+  }
   if (message.type === "ghe-cancel-translation") {
     cancellation.abort();
     cancellation = new AbortController();

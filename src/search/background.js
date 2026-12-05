@@ -2,43 +2,17 @@ import "./scope.js";
 import { buildSearchQueries, groupRepositoryQueries } from "./query.mjs";
 import { querySource } from "./translation/language.mjs";
 import { languages, technicalTerms } from "./translation/terms.mjs";
+import { openTranslator, translationDocument } from "./translation/open.js";
 
 {
   const { repositoryQuery, enabledKey } = globalThis.gheSearchScope;
-  const translationDocument = "search/translation/index.html";
   const plans = new Map();
-  let openingTranslator;
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local" || changes[enabledKey]?.newValue !== false) return;
     plans.clear();
     void chrome.runtime.sendMessage({ type: "ghe-cancel-translation" }).catch(() => {});
   });
-
-  async function openTranslator() {
-    if (openingTranslator) return openingTranslator;
-    const url = chrome.runtime.getURL(translationDocument);
-    openingTranslator = (async () => {
-      if (chrome.runtime.getContexts) {
-        const documents = await chrome.runtime.getContexts({
-          contextTypes: ["OFFSCREEN_DOCUMENT"], documentUrls: [url]
-        });
-        if (documents.length) return;
-      } else if ((await clients.matchAll()).some(client => client.url === url)) {
-        return;
-      }
-      await chrome.offscreen.createDocument({
-        url: translationDocument,
-        reasons: ["WORKERS"],
-        justification: "Translate search keywords on this device."
-      });
-    })();
-    try {
-      await openingTranslator;
-    } finally {
-      openingTranslator = undefined;
-    }
-  }
 
   async function translate(source, texts, targets, progress) {
     await openTranslator();
