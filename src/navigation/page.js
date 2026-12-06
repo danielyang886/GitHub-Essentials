@@ -65,7 +65,8 @@
     if (!logo) return group.remove();
     const marketingHeader = marketing?.contains(logo);
     const menu = marketingHeader ? marketing.querySelector('button[aria-label="Toggle navigation"]') :
-      start?.querySelector('button[aria-label*="navigation"], button[aria-haspopup]');
+      start.querySelector('button[data-telemetry-action="global.nav.open_menu"]') ||
+      start.querySelector('button[aria-label*="navigation"], button[aria-haspopup]');
     if (menu !== nativeMenu) {
       sizes.disconnect();
       nativeMenu = menu;
@@ -75,7 +76,11 @@
 
     group.classList.toggle("ghe-history-marketing", Boolean(marketingHeader));
     let slot = logo;
-    if (!marketingHeader) while (slot.parentElement !== start) slot = slot.parentElement;
+    if (!marketingHeader) {
+      while (slot.parentElement !== start && !slot.parentElement.contains(menu)) {
+        slot = slot.parentElement;
+      }
+    }
     if (slot.previousElementSibling !== group) slot.before(group);
   }
 

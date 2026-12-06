@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "GitHub Essentials",
   "description": "Translate GitHub pages, search repositories across languages, and download releases, files, or folders.",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "permissions": ["storage", "offscreen"],
   "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },
   "host_permissions": [

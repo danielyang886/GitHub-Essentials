@@ -12,7 +12,7 @@
 
 GitHub Essentials is a lightweight browser extension for translating GitHub pages, searching repositories across languages, downloading releases, files, or folders, and navigating the GitHub web app.
 
-**Active Development** · **Current development version 0.10.0** · **Last updated 2026-12-05**
+**Active Development** · **Current development version 0.10.1** · **Last updated 2026-12-06**
 
 The extension offers two ways to download from public repositories.
 
@@ -61,9 +61,9 @@ In a standalone Chrome or Edge app window, **Go back** and **Go forward** sit be
 
 ### Recent updates
 
+- **0.10.1 · 2026-12-06** Fix the navigation button order in the signed-in GitHub web app.
 - **0.10.0 · 2026-12-05** Preview on-device page translation and align the web app navigation buttons with GitHub’s header.
 - **0.9.0 · 2026-12-04** Fix unfiltered multilingual search, improve search feedback, and add back and forward buttons to the GitHub web app.
-- **0.8.0 · 2026-12-04** Enable cross-language search from GitHub’s search box and prepare translation models automatically.
 
 [View commit history](../../commits/main/)
 
@@ -97,7 +97,7 @@ Project code is licensed under MIT. Bundled translation engines, downloaded mode
 
 GitHub 必装工具是一款轻量浏览器扩展，可翻译 GitHub 网页、跨语言搜索仓库、下载发布文件及指定文件或文件夹，并在 GitHub 网页应用中前进或返回。
 
-**持续开发** · **当前开发版 0.10.0** · **最新更新 2026-12-05**
+**持续开发** · **当前开发版 0.10.1** · **最新更新 2026-12-06**
 
 扩展为公开仓库提供两种下载方式。
 
@@ -146,9 +146,9 @@ GitHub 必装工具是一款轻量浏览器扩展，可翻译 GitHub 网页、�
 
 ### 最近更新
 
+- **0.10.1 · 2026-12-06** 修复登录后 GitHub 网页应用左上角的导航按钮顺序。
 - **0.10.0 · 2026-12-05** 新增本机网页翻译预览，并按 GitHub 页眉调整网页应用导航按钮。
 - **0.9.0 · 2026-12-04** 修复无筛选条件时的跨语言搜索，改善搜索等待提示，并为 GitHub 网页应用加入返回和前进按钮。
-- **0.8.0 · 2026-12-04** 在 GitHub 搜索框旁开启跨语言搜索，扩展会自动准备所需的翻译模型。
 
 [查看提交历史](../../commits/main/)
 
