@@ -17,10 +17,15 @@
   restore.type = "button";
   restore.textContent = "Show original";
   restore.hidden = true;
+  const reloadPage = document.createElement("button");
+  reloadPage.type = "button";
+  reloadPage.textContent = "Reload GitHub page";
+  reloadPage.className = "ghe-button";
+  reloadPage.hidden = true;
   const status = document.createElement("output");
   status.setAttribute("aria-live", "polite");
   label.append(languages);
-  form.append(label, apply, restore, status);
+  form.append(label, apply, restore, status, reloadPage);
   panel.append(summary, form);
 
   const excluded = ["script", "style", "template", "noscript", "pre", "code", "kbd", "samp", "svg",
@@ -38,24 +43,39 @@
     if (session) observeBody(session);
   }
 
+  function connectionLost(error) {
+    return !globalThis.chrome?.runtime?.id || error?.message === "Extension context invalidated.";
+  }
+
+  function showDisconnected() {
+    showOriginal();
+    apply.disabled = true;
+    languages.disabled = true;
+    status.textContent = "The extension connection ended. Reload this GitHub page to reconnect.";
+    reloadPage.hidden = false;
+  }
+
   async function populateLanguages() {
-    if (!panel.open || loadingLanguages || languages.length) return;
+    if (!panel.open) return;
+    if (connectionLost()) return showDisconnected();
+    if (loadingLanguages || languages.length) return;
     loadingLanguages = true;
     try {
       const supported = await chrome.runtime.sendMessage({ type: "ghe-page-language-list" });
       if (!supported?.length) throw new Error("Translation unavailable");
+      const preference = (await chrome.storage.local.get(setting))[setting];
       const names = new Intl.DisplayNames(navigator.languages, { type: "language" });
       const choices = supported.map(code => new Option(names.of(code), code));
       choices.sort((left, right) => left.text.localeCompare(right.text));
       languages.append(...choices);
-      const preference = (await chrome.storage.local.get(setting))[setting];
       const browser = navigator.language;
       languages.value = [preference, browser, /^zh(?:-CN|-Hans)?$/i.test(browser) ? "zh-Hans" :
         browser.split("-")[0], "en"].find(code => supported.includes(code));
       apply.disabled = false;
       status.textContent = "";
-    } catch {
-      status.textContent = "Page translation is unavailable. Close and reopen to retry.";
+    } catch (error) {
+      if (connectionLost(error)) showDisconnected();
+      else status.textContent = "Page translation is unavailable. Close and reopen to retry.";
     } finally {
       loadingLanguages = false;
     }
@@ -119,8 +139,13 @@
       const results = [];
       for (let start = 0; start < items.length && state === session; start += 32) {
         const batch = items.slice(start, start + 32);
-        const output = await chrome.runtime.sendMessage({ type: "ghe-page-translate", target: state.target,
-          declared: document.documentElement.lang, items: batch }).catch(() => null);
+        let output;
+        try {
+          output = await chrome.runtime.sendMessage({ type: "ghe-page-translate", target: state.target,
+            declared: document.documentElement.lang, items: batch });
+        } catch (error) {
+          if (state === session && connectionLost(error)) return showDisconnected();
+        }
         results.push(...(output?.length === batch.length ? output : batch.map(() => null)));
       }
       if (state !== session) return;
@@ -195,13 +220,23 @@
     void flush(state);
   }
 
+  async function saveTarget(target) {
+    try {
+      await chrome.storage.local.set({ [setting]: target });
+    } catch (error) {
+      if (connectionLost(error)) showDisconnected();
+    }
+  }
+
   restore.addEventListener("click", showOriginal);
+  reloadPage.addEventListener("click", () => window.location.reload());
   panel.addEventListener("toggle", populateLanguages);
   form.addEventListener("submit", event => {
     event.preventDefault();
+    if (connectionLost()) return showDisconnected();
     const target = languages.value;
     if (!target || apply.disabled) return;
-    void chrome.storage.local.set({ [setting]: target }).catch(() => {});
+    void saveTarget(target);
     if (session?.target !== target || !session.failed.size) return start(target);
     for (const node of session.failed) {
       session.seen.delete(node);
