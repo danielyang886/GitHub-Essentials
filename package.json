@@ -1,0 +1,11 @@
+{
+  "name": "github-essentials",
+  "private": true,
+  "scripts": {
+    "build:background": "node scripts/build-background.mjs",
+    "check:background": "node scripts/build-background.mjs --check"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

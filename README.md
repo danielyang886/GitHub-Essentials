@@ -12,7 +12,7 @@
 
 GitHub Essentials is a lightweight browser extension for translating GitHub pages, searching repositories across languages, downloading releases, files, or folders, and navigating the GitHub web app.
 
-**Active Development** · **Current development version 0.10.2** · **Last updated 2026-12-08**
+**Active Development** · **Current development version 0.10.3** · **Last updated 2026-12-08**
 
 The extension offers two ways to download from public repositories.
 
@@ -28,6 +28,8 @@ The extension offers two ways to download from public repositories.
 Refresh GitHub to start using the extension in Chrome or Edge.
 
 This build was verified on Chrome 158 and Edge 158 on Windows 11 x64. A browser store release is pending.
+
+After editing the background source, run `npm ci` and `npm run build:background` from the repository root to update the bundled worker.
 
 ### Cross-language search
 
@@ -61,9 +63,9 @@ In a standalone Chrome or Edge app window, **Go back** and **Go forward** sit be
 
 ### Recent updates
 
+- **0.10.3 · 2026-12-08** Fix intermittent background script loading errors when reloading the extension.
 - **0.10.2 · 2026-12-08** Restore page translation when an open GitHub page loses its extension connection after a reload.
 - **0.10.1 · 2026-12-06** Fix the navigation button order in the signed-in GitHub web app.
-- **0.10.0 · 2026-12-05** Preview on-device page translation and align the web app navigation buttons with GitHub’s header.
 
 [View commit history](../../commits/main/)
 
@@ -97,7 +99,7 @@ Project code is licensed under MIT. Bundled translation engines, downloaded mode
 
 GitHub 必装工具是一款轻量浏览器扩展，可翻译 GitHub 网页、跨语言搜索仓库、下载发布文件及指定文件或文件夹，并在 GitHub 网页应用中前进或返回。
 
-**持续开发** · **当前开发版 0.10.2** · **最新更新 2026-12-08**
+**持续开发** · **当前开发版 0.10.3** · **最新更新 2026-12-08**
 
 扩展为公开仓库提供两种下载方式。
 
@@ -113,6 +115,8 @@ GitHub 必装工具是一款轻量浏览器扩展，可翻译 GitHub 网页、�
 在 Chrome 或 Edge 中刷新 GitHub 页面即可使用。
 
 本开发版已在 Windows 11 x64 的 Chrome 158 和 Edge 158 验证。正式商店版待发布。
+
+修改后台源码后，在仓库根目录运行 `npm ci` 和 `npm run build:background`，更新随扩展交付的后台脚本。
 
 ### 跨语言搜索
 
@@ -146,9 +150,9 @@ GitHub 必装工具是一款轻量浏览器扩展，可翻译 GitHub 网页、�
 
 ### 最近更新
 
+- **0.10.3 · 2026-12-08** 修复重新加载扩展时偶发的后台脚本加载错误。
 - **0.10.2 · 2026-12-08** 修复扩展重载后，已打开的 GitHub 页面无法恢复翻译连接的问题。
 - **0.10.1 · 2026-12-06** 修复登录后 GitHub 网页应用左上角的导航按钮顺序。
-- **0.10.0 · 2026-12-05** 新增本机网页翻译预览，并按 GitHub 页眉调整网页应用导航按钮。
 
 [查看提交历史](../../commits/main/)
 
