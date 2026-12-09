@@ -1,0 +1,35 @@
+name: Safari browser validation
+on:
+  push:
+    branches: [codex/safari-browser-validation]
+permissions:
+  contents: read
+jobs:
+  safari:
+    runs-on: macos-15
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify real Safari and package extension
+        run: |
+          set -u
+          sw_vers
+          uname -m
+          /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' /Applications/Safari.app/Contents/Info.plist
+          xcodebuild -version
+          mkdir -p "$RUNNER_TEMP/safari-probe"
+          xcrun safari-web-extension-packager "$PWD/src" --project-location "$RUNNER_TEMP/safari-probe" --app-name "GHE Browser Test" --bundle-identifier org.githubessentials.browsertest --swift --macos-only --no-open --no-prompt
+          ls -al "$RUNNER_TEMP/safari-probe"
+          swift -e 'import ApplicationServices; print("AX trusted: ", AXIsProcessTrusted())'
+          timeout 25 osascript -e 'tell application "System Events" to get name of every application process whose visible is true' || true
+          sudo safaridriver --enable
+          safaridriver -p 4444 >"$RUNNER_TEMP/safaridriver.log" 2>&1 &
+          sleep 2
+          curl --max-time 25 -sS http://127.0.0.1:4444/status
+          curl --max-time 30 -sS -X POST http://127.0.0.1:4444/session -H 'Content-Type: application/json' --data '{"capabilities":{"alwaysMatch":{"browserName":"safari"}}}' | tee "$RUNNER_TEMP/safari-session.json"
+          sid=$(jq -r '.value.sessionId // empty' "$RUNNER_TEMP/safari-session.json")
+          test -n "$sid" || exit 1
+          curl --max-time 35 -sS -X POST "http://127.0.0.1:4444/session/$sid/url" -H 'Content-Type: application/json' --data '{"url":"https://github.com/octocat/Hello-World"}'
+          curl --max-time 20 -fsS "http://127.0.0.1:4444/session/$sid/title"
+          curl --max-time 10 -sS -X DELETE "http://127.0.0.1:4444/session/$sid"
+
