@@ -6,6 +6,7 @@
     "check:background": "node scripts/build-background.mjs --check"
   },
   "devDependencies": {
+    "eld": "2.1.1",
     "esbuild": "0.28.2"
   }
 }

@@ -3,7 +3,7 @@ import { buildSearchQueries, groupRepositoryQueries } from "../src/search/query.
 import { repositoryKey, searchOrder } from "../src/search/native-results.mjs";
 import { createMerge, mergedPage, repositoryOrder } from "../src/search/merge.mjs";
 import { createAzureTranslator } from "./azure-translator.mjs";
-import { querySource } from "../src/search/translation/language.mjs";
+import { pageSource, querySource } from "../src/search/translation/detect.mjs";
 import { packs } from "../src/search/translation/packs.mjs";
 import { languages as productLanguages, technicalTerms } from "../src/search/translation/terms.mjs";
 import { createLocalTranslator } from "./libretranslate.mjs";
@@ -307,6 +307,12 @@ for (const [text, hint, expected] of [
   })), expected);
 }
 assert.equal(await querySource([], productLanguages), undefined);
+assert.equal(await querySource(["herramienta para migración de esquemas"], productLanguages), "es");
+assert.equal(await querySource(["daftar perubahan"], productLanguages, async () => {
+  throw new Error("The browser has no detector");
+}), "id");
+assert.equal(pageSource("Puedes tomar prestados libros.", "", "en", "en", productLanguages), "es");
+assert.equal(pageSource("図書館", "図書館で本を借りられます。", "", "en", productLanguages), "ja");
 
 const productTerms = technicalTerms(["task queue"]).translations;
 const isKnownTerm = text => Boolean(technicalTerms([text]));

@@ -6,7 +6,11 @@ permissions:
   contents: read
 jobs:
   safari:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-26]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -33,11 +37,15 @@ jobs:
           safari-ui press 'Add Temporary Extension…' || safari-ui press 'Add Temporary Extension...' || true
           sleep 2
           safari-ui dump | head -n 120
+          safari-ui folder "$PWD/src" || true
+          sleep 4
+          safari-ui dump | head -n 100
           mkdir -p "$RUNNER_TEMP/safari-evidence"
           screencapture -x "$RUNNER_TEMP/safari-evidence/settings.png" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: safari-ui-evidence
+          name: safari-ui-evidence-${{ matrix.runner }}
           path: ${{ runner.temp }}/safari-evidence
+
 

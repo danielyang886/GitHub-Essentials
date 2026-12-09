@@ -1,22 +1,30 @@
 import "./scope.js";
 import { buildSearchQueries, groupRepositoryQueries } from "./query.mjs";
-import { querySource } from "./translation/language.mjs";
+import { querySource } from "./translation/detect.mjs";
 import { languages, technicalTerms } from "./translation/terms.mjs";
-import { openTranslator, translationDocument } from "./translation/open.js";
+import { cancelTranslation, translateQueryLocally, translationDocument } from "./translation/open.js";
 
 {
+  const api = globalThis.browser ?? globalThis.chrome;
   const { repositoryQuery, enabledKey } = globalThis.gheSearchScope;
   const plans = new Map();
 
-  chrome.storage.onChanged.addListener((changes, area) => {
+  api.storage.onChanged.addListener((changes, area) => {
     if (area !== "local" || changes[enabledKey]?.newValue !== false) return;
     plans.clear();
-    void chrome.runtime.sendMessage({ type: "ghe-cancel-translation" }).catch(() => {});
+    cancelTranslation();
   });
 
+  function reportProgress(progress) {
+    const { tabId, requestId, ready, total } = progress;
+    void api.tabs.sendMessage(tabId, { type: "ghe-translation-progress", requestId, ready, total },
+      { frameId: 0 }).catch(() => {});
+  }
+
   async function translate(source, texts, targets, progress) {
-    await openTranslator();
-    const reply = await chrome.runtime.sendMessage({ type: "ghe-translate-on-device", source, texts, targets, progress });
+    const reply = await translateQueryLocally({ source, texts, targets, progress }, ready => {
+      if (progress) reportProgress({ ...progress, ready, total: targets.length - 1 });
+    });
     if (!reply || reply.failed) throw new Error("Translation failed.");
     return reply.translation;
   }
@@ -34,7 +42,8 @@ import { openTranslator, translationDocument } from "./translation/open.js";
         const known = technicalTerms(texts);
         if (known) return known;
         try {
-          const source = await querySource(texts, languages, text => chrome.i18n.detectLanguage(text));
+          const detect = api.i18n.detectLanguage?.bind(api.i18n);
+          const source = await querySource(texts, languages, detect);
           const result = await translate(source, texts, targets, progress);
           failed = !result || result.entries.length !== targets.length - 1;
           if (result) return { source: result.source, translations: new Map(result.entries) };
@@ -56,20 +65,20 @@ import { openTranslator, translationDocument } from "./translation/open.js";
   }
 
   async function handle(query, progress) {
-    const prefs = await chrome.storage.local.get(enabledKey);
+    const prefs = await api.storage.local.get(enabledKey);
     if (prefs[enabledKey] !== true) return null;
     return { query, ...await variants(query, progress) };
   }
 
-  chrome.runtime.onMessage.addListener((message, sender, reply) => {
-    if (message?.type === "ghe-translation-progress" && sender.id === chrome.runtime.id && !sender.tab &&
-        sender.url === chrome.runtime.getURL(translationDocument)) {
-      const { tabId, requestId, ready, total } = message;
-      void chrome.tabs.sendMessage(tabId, { type: message.type, requestId, ready, total }, { frameId: 0 }).catch(() => {});
+  api.runtime.onMessage.addListener((message, sender, reply) => {
+    if (message?.type === "ghe-translation-progress" && sender.id === api.runtime.id && !sender.tab &&
+        sender.url === api.runtime.getURL(translationDocument)) {
+      reportProgress(message);
       return false;
     }
-    if (message?.type !== "ghe-repository-search" || sender.id !== chrome.runtime.id || sender.frameId !== 0 ||
-        sender.origin !== "https://github.com" || typeof message.href !== "string" || !URL.canParse(message.href)) return false;
+    if (message?.type !== "ghe-repository-search" || sender.id !== api.runtime.id || sender.frameId !== 0 ||
+        !sender.tab || (sender.origin ?? URL.parse(sender.url)?.origin) !== "https://github.com" ||
+        typeof message.href !== "string" || !URL.canParse(message.href)) return false;
     // Chromium may report the original sender URL after a same-document navigation.
     const query = repositoryQuery(message.href);
     if (!query) return false;

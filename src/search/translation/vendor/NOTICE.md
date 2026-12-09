@@ -14,3 +14,7 @@ The generated JavaScript identifies the compiled engine as `v0.4.5+4917c11`. The
 ## Mozilla translation model files
 
 The extension fetches unmodified, compressed model weights, shortlists and vocabularies from Mozilla's public Firefox Translations model bucket as needed. Mozilla distributes these files under MPL-2.0. The [pinned model list](../packs.mjs) records the original export paths, compressed and decoded byte sizes, and decoded SHA-256. The extension checks the bytes before storing or using them. Models are data read by the packaged engine. [Model source and license](https://github.com/mozilla/translations#firefox-translations) · [Mozilla model registry](https://moz-fx-translations-data--303e-prod-translations-data.storage.googleapis.com/db/models.json) · [MPL-2.0 text](LICENSES.txt)
+
+## Language detection
+
+The bundled background includes Nito T.M.'s Efficient Language Detector (ELD) 2.1.1 and its extra-small database. The upstream code is available at [e26b04d](https://github.com/nitotm/efficient-language-detector-js/tree/e26b04deec65bc216c6e980d567312bb0917a76e) and is distributed under the [Apache License 2.0](ELD-LICENSE.txt). The project uses the upstream npm package without source changes.

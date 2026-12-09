@@ -86,7 +86,7 @@ const GHESelection = (() => {
     signal.throwIfAborted();
     let result;
     try {
-      result = await chrome.runtime.sendMessage({ ...selection, type: "selected-download" });
+      result = await (globalThis.browser ?? globalThis.chrome).runtime.sendMessage({ ...selection, type: "selected-download" });
     } catch {
       throw new Error("Could not reach the extension. Try again.");
     }
