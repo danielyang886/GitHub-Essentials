@@ -2,6 +2,7 @@ import { createMerge, mergedPage, repositoryOrder } from "./merge.mjs";
 import { addLanguageFacets, copyCard, pageUrl, paginationFor, readResultPage, readSearchPayload, resultArea,
   searchOrder } from "./native-results.mjs";
 
+const api = globalThis.browser ?? globalThis.chrome;
 const { enabledKey, repositoryQuery } = globalThis.gheSearchScope;
 const retryKey = "gheRepositorySearchRetryAt";
 const toggle = document.createElement("button");
@@ -37,7 +38,7 @@ toggle.addEventListener("click", async event => {
   changing = true;
   try {
     const value = !enabled;
-    await chrome.storage.local.set({ [enabledKey]: value });
+    await api.storage.local.set({ [enabledKey]: value });
     enabled = value;
     sync();
   } catch (error) {
@@ -94,7 +95,7 @@ async function request(url, signal, credentials, accept) {
       Date.now() + Number(header) * 1000 : Date.parse(header);
     const reset = Number(response.headers.get("x-ratelimit-reset")) * 1000;
     retryAt = Math.max(Date.now() + 60000, retry || 0, reset || 0);
-    void chrome.storage.local.set({ [retryKey]: retryAt }).catch(() => {});
+    void api.storage.local.set({ [retryKey]: retryAt }).catch(() => {});
   }
   if (!response.ok || !response.headers.get("content-type")?.includes(accept)) {
     throw new Error("GitHub search could not be loaded.");
@@ -225,7 +226,7 @@ async function supplement(state, query) {
   } else {
     state.waiting = setTimeout(() => searchStatus(state, state.message), 600);
   }
-  const result = state.session.plan ?? await chrome.runtime.sendMessage({
+  const result = state.session.plan ?? await api.runtime.sendMessage({
     type: "ghe-repository-search", href: state.original.href, requestId: state.requestId
   });
   if (!isCurrent(state)) return;
@@ -235,7 +236,7 @@ async function supplement(state, query) {
   state.message = "Searching across languages…";
   if (state.status) searchStatus(state, state.message);
   let incomplete = result.partial ? "Some languages could not be searched." : "";
-  state.session.plan = result;
+  if (!result.partial) state.session.plan = result;
   const signedIn = Boolean(document.querySelector('meta[name="user-login"]')?.content);
   const queries = [query, ...result.groups];
   const order = searchOrder(state.original);
@@ -244,7 +245,9 @@ async function supplement(state, query) {
 
   const compare = repositoryOrder(order);
   if (!compare) return "Cross-language results are unavailable for this sort.";
-  state.session.merge ||= createMerge(queries, query);
+  if (state.session.merge?.queries.join("\n") !== queries.join("\n")) {
+    state.session.merge = { ...createMerge(queries, query, result.fallback), queries };
+  }
   const output = await mergedPage(state.session.merge, state.page, compare,
     (value, page) => load(value, page, order), state.abort.signal);
   if (output.incomplete) incomplete = Date.now() < retryAt ?
@@ -283,9 +286,7 @@ function sync() {
     clearTimeout(state.waiting);
     state.pending = false;
     if (!isCurrent(state)) return;
-    if (!message || state.area.empty?.hasAttribute("data-ghe-search-replaced")) {
-      state.area.empty?.removeAttribute("data-ghe-search-waiting");
-    }
+    state.area.empty?.removeAttribute("data-ghe-search-waiting");
     if (message || state.status) searchStatus(state, message || "");
   }
   void supplement(state, query).then(settled, () => settled(Date.now() < retryAt ?
@@ -300,23 +301,20 @@ function scheduleSync() {
   });
 }
 
-chrome.storage.onChanged.addListener((changes, area) => {
+api.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
   if (retryKey in changes) retryAt = Math.max(retryAt, Number(changes[retryKey].newValue) || 0);
   if (!(enabledKey in changes)) return;
   enabled = changes[enabledKey].newValue === true;
   scheduleSync();
 });
-chrome.runtime.onMessage.addListener((message, sender) => {
+api.runtime.onMessage.addListener((message, sender) => {
   const state = active;
-  if (sender.id !== chrome.runtime.id || message?.type !== "ghe-translation-progress" ||
+  if (sender.id !== api.runtime.id || message?.type !== "ghe-translation-progress" ||
       !state?.pending || message.requestId !== state.requestId || !isCurrent(state)) return;
   state.message = "Preparing local translations… " + message.ready + " of " + message.total + " ready";
   if (state.status) searchStatus(state, state.message);
 });
-const prefs = await chrome.storage.local.get([enabledKey, retryKey]);
-enabled = prefs[enabledKey] === true;
-retryAt = Math.max(retryAt, Number(prefs[retryKey]) || 0);
 new MutationObserver(scheduleSync).observe(document.body, {
   childList: true, subtree: true, attributes: true, attributeFilter: ["open", "aria-expanded"]
 });
@@ -327,4 +325,8 @@ for (const event of ["turbo:load", "turbo:render", "turbo:frame-load", "pjax:end
 window.addEventListener("popstate", scheduleSync);
 window.navigation?.addEventListener("currententrychange", scheduleSync);
 window.addEventListener("resize", scheduleSync);
-sync();
+void api.storage.local.get([enabledKey, retryKey]).then(prefs => {
+  enabled = prefs[enabledKey] === true;
+  retryAt = Math.max(retryAt, Number(prefs[retryKey]) || 0);
+  sync();
+}, scheduleSync);

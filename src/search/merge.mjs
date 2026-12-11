@@ -23,10 +23,10 @@ export function repositoryOrder({ field, ascending }) {
   };
 }
 
-export function createMerge(queries, original) {
+export function createMerge(queries, original, fallback) {
   return {
     streams: queries.map(query => ({ query, optional: original !== undefined && query !== original, page: 1, rows: [] })),
-    items: [], ids: new Set(), keys: new Set(), languageGroups: []
+    items: [], ids: new Set(), keys: new Set(), languageGroups: [], fallback
   };
 }
 
@@ -64,6 +64,13 @@ export async function mergedPage(merge, page, compare, load, signal) {
         stream.page = stream.page < result.pages && result.rows.length ? stream.page + 1 : 0;
       }
       if (stream.rows.length && (!best || compare(stream.rows[0], best.rows[0]) < 0)) best = stream;
+    }
+    // Batched alternatives use exact phrases. Try ordinary term matching once
+    // when GitHub confirmed that every original and batched search was empty.
+    if (page === 1 && merge.fallback && merge.streams.every(stream => stream.total === 0)) {
+      merge.streams.push({ query: merge.fallback, optional: true, page: 1, rows: [] });
+      merge.fallback = undefined;
+      continue;
     }
     if (merge.streams.every(stream => !stream.optional || !stream.total) &&
         merge.streams.some(stream => stream.optional)) break;

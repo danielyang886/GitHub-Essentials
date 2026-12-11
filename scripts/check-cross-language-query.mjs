@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { buildSearchQueries, groupRepositoryQueries } from "../src/search/query.mjs";
+import { buildSearchQueries, groupRepositoryQueries, repositoryQueryFallback } from "../src/search/query.mjs";
 import { repositoryKey, searchOrder } from "../src/search/native-results.mjs";
 import { createMerge, mergedPage, repositoryOrder } from "../src/search/merge.mjs";
 import { createAzureTranslator } from "./azure-translator.mjs";
-import { querySource } from "../src/search/translation/language.mjs";
+import { pageSource, querySource } from "../src/search/translation/detect.mjs";
 import { packs } from "../src/search/translation/packs.mjs";
 import { languages as productLanguages, technicalTerms } from "../src/search/translation/terms.mjs";
 import { createLocalTranslator } from "./libretranslate.mjs";
@@ -307,6 +307,12 @@ for (const [text, hint, expected] of [
   })), expected);
 }
 assert.equal(await querySource([], productLanguages), undefined);
+assert.equal(await querySource(["herramienta para migración de esquemas"], productLanguages), "es");
+assert.equal(await querySource(["daftar perubahan"], productLanguages, async () => {
+  throw new Error("The browser has no detector");
+}), "id");
+assert.equal(pageSource("Puedes tomar prestados libros.", "", "en", "en", productLanguages), "es");
+assert.equal(pageSource("図書館", "図書館で本を借りられます。", "", "en", productLanguages), "ja");
 
 const productTerms = technicalTerms(["task queue"]).translations;
 const isKnownTerm = text => Boolean(technicalTerms([text]));
@@ -390,6 +396,18 @@ assert.deepEqual(groupRepositoryQueries(["task queue AND cache", "任务队列 A
 assert.deepEqual(groupRepositoryQueries(["Dateisystem-Snapshots in:description stars:>=5",
   "cache CLI in:description stars:>=5", "文件系统快照 in:description stars:>=5"]),
   ['"Dateisystem-Snapshots" OR "cache CLI" OR "文件系统快照" in:description stars:>=5']);
+const qualifiers = " in:description stars:>=3";
+const schemaQuery = "herramienta para migración de esquemas" + qualifiers;
+const schemaTranslations = [
+  { language: "de", query: "Werkzeug für Schemamigration" + qualifiers },
+  { language: "en", query: "Tool for Schema Migration" + qualifiers }
+];
+const schemaGroups = groupRepositoryQueries(schemaTranslations.map(({ query }) => query));
+assert.equal(repositoryQueryFallback(schemaQuery, schemaTranslations, schemaGroups), schemaTranslations[1].query);
+assert.equal(repositoryQueryFallback(schemaQuery, schemaTranslations, [...schemaGroups, schemaTranslations[1].query]),
+  schemaTranslations[0].query);
+assert.equal(repositoryQueryFallback('"migración de esquemas"' + qualifiers, schemaTranslations, schemaGroups), undefined);
+assert.equal(repositoryQueryFallback("migración OR esquemas" + qualifiers, schemaTranslations, schemaGroups), undefined);
 const order = searchOrder(new URL("https://github.com/search?q=queue+sort%3Astars-asc&type=repositories"));
 assert.deepEqual(order, { field: "stars", ascending: true });
 assert.deepEqual(searchOrder(new URL("https://github.com/search?q=%22sort%3Aupdated%22&s=forks&o=desc")),
@@ -427,6 +445,33 @@ const noMatches = await mergedPage(createMerge(["original", "empty"], "original"
   }, signal);
 assert.deepEqual(loads, [["original", 1]]);
 assert.equal(noMatches.incomplete, false);
+
+const fallbackLoads = [];
+const loadWithFallback = (query, page) => {
+  fallbackLoads.push([query, page]);
+  return query === "translated" ? load(query, page) : { rows: [], pages: 0, total: 0 };
+};
+const rescue = createMerge(["original", "empty"], "original", "translated");
+const rescuePage = page => mergedPage(rescue, page, repositoryOrder(order), loadWithFallback, signal);
+assert.equal((await rescuePage(1)).rows.length, 10);
+assert.deepEqual(fallbackLoads, [["original", 1], ["empty", 1], ["translated", 1], ["translated", 2]]);
+assert.equal((await rescuePage(2)).rows.length, 3);
+assert.equal(fallbackLoads.length, 4);
+
+fallbackLoads.length = 0;
+const strictMatch = await mergedPage(createMerge(["translated", "empty"], "empty", "fallback"), 1,
+  repositoryOrder(order), loadWithFallback, signal);
+assert.equal(strictMatch.rows.length, 10);
+assert.equal(fallbackLoads.some(([query]) => query === "fallback"), false);
+
+fallbackLoads.length = 0;
+const failedStrict = await mergedPage(createMerge(["original", "unavailable"], "original", "translated"), 1,
+  repositoryOrder(order), (query, page) => {
+    if (query === "unavailable") throw new Error("HTTP 429");
+    return loadWithFallback(query, page);
+  }, signal);
+assert.equal(failedStrict.incomplete, true);
+assert.deepEqual(fallbackLoads, [["original", 1]]);
 
 const availableMatches = await mergedPage(createMerge(["original", "unavailable", "translated"], "original"), 1,
   repositoryOrder(order), (query, page) => {

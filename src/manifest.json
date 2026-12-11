@@ -2,18 +2,15 @@
   "manifest_version": 3,
   "name": "GitHub Essentials",
   "description": "Translate GitHub pages, search repositories across languages, and download releases, files, or folders.",
-  "version": "0.10.3",
+  "version": "0.11.0",
   "permissions": ["storage", "offscreen"],
   "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },
   "host_permissions": [
     "https://api.github.com/*",
-    "https://moz-fx-translations-data--303e-prod-translations-data.storage.googleapis.com/*"
+    "https://moz-fx-translations-data--303e-prod-translations-data.storage.googleapis.com/*",
+    "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/*"
   ],
-  "background": { "service_worker": "background.js", "type": "module" },
-  "web_accessible_resources": [
-    { "resources": ["search/page.mjs", "search/native-results.mjs", "search/merge.mjs"],
-      "matches": ["https://github.com/*"] }
-  ],
+  "background": { "service_worker": "background.js", "scripts": ["background.js"], "type": "module" },
   "content_scripts": [
     {
       "matches": ["https://github.com/*"],

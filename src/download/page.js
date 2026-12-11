@@ -206,7 +206,7 @@
       const query = {
         type: "quick-download", ...repository, tag, arch, os: navigator.userAgentData?.platform || navigator.platform
       };
-      let result = await chrome.runtime.sendMessage(query).catch(() => null);
+      let result = await (globalThis.browser ?? globalThis.chrome).runtime.sendMessage(query).catch(() => null);
       if (!current()) return;
       if (!result || result.error || result.notice) {
         const web = await GHEReleasePage.find(query).catch(() => null);

@@ -2,6 +2,7 @@ import "./match.js";
 import { selectedFiles } from "./selection-tree.js";
 
 const { deviceOS, isRootScript, officialDownload, releaseGroup } = globalThis.GHEDownloadMatch;
+const api = globalThis.browser ?? globalThis.chrome;
 
 class GitHubApiError extends Error {}
 
@@ -28,7 +29,7 @@ function readApi(path, signal, optional = false) {
 }
 
 async function fetchApi(path, signal, optional) {
-  resumeApi ??= (await chrome.storage.session.get("resumeApi").catch(() => ({}))).resumeApi || 0;
+  resumeApi ??= (await api.storage.session?.get("resumeApi").catch(() => ({})))?.resumeApi || 0;
   if (Date.now() < resumeApi) throw new GitHubApiError(rateLimitMessage);
   let response;
   try {
@@ -52,7 +53,7 @@ async function fetchApi(path, signal, optional) {
       Number.isFinite(Number(retryAfter)) ? now + Number(retryAfter) * 1000 : Date.parse(retryAfter);
     const until = Math.max(reset || 0, retry || 0);
     resumeApi = until > now ? until : now + 60000;
-    await chrome.storage.session.set({ resumeApi }).catch(() => {});
+    await api.storage.session?.set({ resumeApi }).catch(() => {});
     if (limited) throw new GitHubApiError(rateLimitMessage);
   }
   if (optional && response.status === 404) return null;
@@ -138,7 +139,7 @@ function apiReleaseGroup(release, path, latest, os, arch) {
   return releaseGroup(release, assets, latest, os, arch);
 }
 
-chrome.runtime.onMessage.addListener((message, sender, reply) => {
+api.runtime.onMessage.addListener((message, sender, reply) => {
   if (!["quick-download", "selected-download"].includes(message?.type) || !isRepositoryRequest(message, sender)) return false;
   const request = message.type === "quick-download" ? findDownloads(message) : selectedFiles(message, readApi, GitHubApiError);
   request.then(reply, error => reply({ error: error.message, webFallback: error instanceof GitHubApiError }));

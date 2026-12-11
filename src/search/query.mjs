@@ -185,6 +185,16 @@ function unionTerm(query) {
   return { prefix: query.slice(0, start), term: query.slice(start, end), suffix: query.slice(end) };
 }
 
+export function repositoryQueryFallback(original, translations, groups) {
+  const source = unionTerm(original);
+  if (!source || source.term.startsWith('"')) return;
+  const candidates = translations.filter(({ query }) => {
+    const part = unionTerm(query);
+    return part && !part.term.startsWith('"') && /\s/u.test(part.term) && !groups.includes(query);
+  });
+  return (candidates.find(({ language }) => language === "en") ?? candidates[0])?.query;
+}
+
 // GitHub repository search accepts at most five Boolean operators per query.
 // Keep shared qualifiers outside the disjunction and leave complex expressions intact.
 export function groupRepositoryQueries(queries) {

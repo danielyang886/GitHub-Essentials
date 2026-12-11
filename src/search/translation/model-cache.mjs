@@ -1,6 +1,7 @@
 import { packs } from "./packs.mjs";
 
 const directory = "https://moz-fx-translations-data--303e-prod-translations-data.storage.googleapis.com/";
+const alternate = "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/";
 const cacheName = "ghe-translation-models-v1";
 const aliases = new Map();
 for (const file of Object.values(packs).flat()) {
@@ -38,6 +39,19 @@ async function decode(compressed, size, hash, signal) {
   return bytes.buffer;
 }
 
+async function download(url, signal) {
+  const headers = new AbortController();
+  const timer = setTimeout(() => headers.abort(), 9000);
+  try {
+    return await fetch(url, {
+      credentials: "omit", referrerPolicy: "no-referrer", redirect: "error", cache: "no-store",
+      signal: AbortSignal.any([signal, headers.signal])
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function loadFile(cache, [file, gzipSize, size, hash], signal) {
   signal.throwIfAborted();
   const url = directory + file;
@@ -53,9 +67,12 @@ async function loadFile(cache, [file, gzipSize, size, hash], signal) {
       await cache.delete(cachedUrl).catch(() => {});
     }
   }
-  const response = await fetch(url, {
-    credentials: "omit", referrerPolicy: "no-referrer", redirect: "error", cache: "no-store", signal
-  });
+  let response = await download(url, signal).catch(() => undefined);
+  signal.throwIfAborted();
+  if (!response || response.status >= 500) {
+    await response?.body?.cancel().catch(() => {});
+    response = await download(alternate + file, signal);
+  }
   if (!response.ok) throw new Error("Translation model file is unavailable.");
   const gzip = await readBytes(response.body, gzipSize, signal);
   const bytes = await decode(gzip, size, hash, signal);
@@ -66,6 +83,6 @@ async function loadFile(cache, [file, gzipSize, size, hash], signal) {
 export async function modelFiles(source, target, signal) {
   const files = packs[source + "-" + target];
   if (!files) throw new Error("Unsupported translation direction.");
-  const cache = await caches.open(cacheName).catch(() => undefined);
+  const cache = await globalThis.caches?.open(cacheName).catch(() => undefined);
   return Promise.all(files.map(file => loadFile(cache, file, signal)));
 }
