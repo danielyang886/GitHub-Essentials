@@ -3,7 +3,7 @@ import { buildSearchQueries, groupRepositoryQueries, repositoryQueryFallback } f
 import { repositoryKey, searchOrder } from "../src/search/native-results.mjs";
 import { createMerge, mergedPage, repositoryOrder } from "../src/search/merge.mjs";
 import { createAzureTranslator } from "./azure-translator.mjs";
-import { pageSource, querySource } from "../src/search/translation/detect.mjs";
+import { querySource } from "../src/search/translation/detect.mjs";
 import { packs } from "../src/search/translation/packs.mjs";
 import { languages as productLanguages, technicalTerms } from "../src/search/translation/terms.mjs";
 import { createLocalTranslator } from "./libretranslate.mjs";
@@ -311,8 +311,6 @@ assert.equal(await querySource(["herramienta para migración de esquemas"], prod
 assert.equal(await querySource(["daftar perubahan"], productLanguages, async () => {
   throw new Error("The browser has no detector");
 }), "id");
-assert.equal(pageSource("Puedes tomar prestados libros.", "", "en", "en", productLanguages), "es");
-assert.equal(pageSource("図書館", "図書館で本を借りられます。", "", "en", productLanguages), "ja");
 
 const productTerms = technicalTerms(["task queue"]).translations;
 const isKnownTerm = text => Boolean(technicalTerms([text]));
@@ -428,7 +426,7 @@ const load = (query, page) => {
 };
 const merge = createMerge([...streams.keys()]);
 const signal = new AbortController().signal;
-const page = number => mergedPage(merge, number, repositoryOrder(order), load, signal);
+const page = number => mergedPage(merge, number, repositoryOrder(order), load, signal, 2);
 assert.deepEqual((await page(1)).rows.map(row => Number(row.id)), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 assert.deepEqual(loads, [["original", 1], ["translated", 1]]);
 assert.deepEqual((await page(2)).rows.map(row => Number(row.id)), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
@@ -477,7 +475,7 @@ const availableMatches = await mergedPage(createMerge(["original", "unavailable"
   repositoryOrder(order), (query, page) => {
     if (query === "unavailable") throw new Error("HTTP 429");
     return load(query, page);
-  }, signal);
+  }, signal, 2);
 assert.deepEqual(availableMatches.rows.map(row => Number(row.id)), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 assert.equal(availableMatches.incomplete, true);
 assert.equal(availableMatches.approximate, true);

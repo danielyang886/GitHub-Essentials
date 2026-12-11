@@ -248,8 +248,10 @@ async function supplement(state, query) {
   if (state.session.merge?.queries.join("\n") !== queries.join("\n")) {
     state.session.merge = { ...createMerge(queries, query, result.fallback), queries };
   }
+  // Overlap at most two GitHub web pages. Fork sorting also uses the REST
+  // API, where requests stay serial. The request function applies cooldowns.
   const output = await mergedPage(state.session.merge, state.page, compare,
-    (value, page) => load(value, page, order), state.abort.signal);
+    (value, page) => load(value, page, order), state.abort.signal, order.field === "forks" ? 1 : 2);
   if (output.incomplete) incomplete = Date.now() < retryAt ?
     "GitHub is limiting additional searches." : "Some languages could not be searched.";
   if (output.rows.length && state.session.merge.streams.some(stream => stream.optional && stream.total > 0) &&

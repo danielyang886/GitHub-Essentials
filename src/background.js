@@ -429,11 +429,11 @@
     });
     if (words.every((word) => TRANSLATED_WORD.test(word) && !OPERATOR.test(word))) return words.join(" ");
   }
-  async function translateSeparately(texts, source, target, translate3) {
+  async function translateSeparately(texts, source, target, translate2) {
     const outputs = [];
     try {
       for (const text of texts) {
-        const output = plainText(await translate3(text, source, target));
+        const output = plainText(await translate2(text, source, target));
         if (!output) return void 0;
         outputs.push(output);
       }
@@ -445,7 +445,7 @@
   async function buildSearchQueries(query, {
     source,
     languages: languages2,
-    translate: translate3,
+    translate: translate2,
     translateBatch,
     isKnownTerm,
     onInvalidTranslation
@@ -481,7 +481,7 @@
           if (outputs.length !== spans.length || outputs.some((output) => !output)) onInvalidTranslation?.(language);
         }
       } else {
-        outputs = await translateSeparately(texts, source, language, translate3);
+        outputs = await translateSeparately(texts, source, language, translate2);
       }
       if (outputs?.length !== spans.length || outputs.some((output) => !output)) continue;
       let cursor = 0;
@@ -1364,27 +1364,6 @@
       raw: value.language
     };
   }
-  function pageSource(text, context, tagged, declared, languages2) {
-    const script = scriptLanguage(text);
-    if (script) return script;
-    const tag = supportedLanguage(tagged, languages2);
-    const local = localEvidence(text, languages2);
-    if (han.test(text) && !latin.test(text)) {
-      if (tag === "ja" || tag === "zh-Hans") return tag;
-      if (scriptLanguage(context) === "ja" || local.language === "ja" && local.margin >= 0.1) return "ja";
-      return "zh-Hans";
-    }
-    const confidentClause = local.language && local.margin >= 0.055 && text.trim().split(/\s+/u).length >= 4;
-    if (local.reliable && (local.margin >= 0.1 || confidentClause) && (local.language || !tag)) {
-      return local.language || (indonesianHints.has(local.raw) ? "id" : void 0);
-    }
-    if (tag) return tag;
-    if (tagged && tagged !== "und") return;
-    const nearby = context === text || !context ? local : localEvidence(context, languages2);
-    if (nearby.reliable && nearby.margin >= 0.05 && nearby.language) return nearby.language;
-    if (local.language && local.reliable && local.margin >= 0.055) return local.language;
-    return supportedLanguage(declared, languages2) || local.language;
-  }
   async function querySource(texts, languages2, detectLanguage) {
     const known = technicalTerms(texts)?.source;
     if (languages2.includes(known)) return known;
@@ -1654,18 +1633,30 @@
     });
     return bytes;
   }
-  async function modelFiles(source, target, signal) {
+  async function modelFiles(source, target, signal, sharedFiles) {
     const files = packs[source + "-" + target];
     if (!files) throw new Error("Unsupported translation direction.");
     const cache = await globalThis.caches?.open(cacheName).catch(() => void 0);
-    return Promise.all(files.map((file) => loadFile(cache, file, signal)));
+    return Promise.all(files.map(async (file) => {
+      const hash = file[3];
+      if (!sharedFiles || aliases.get(hash).length < 2) return loadFile(cache, file, signal);
+      if (!sharedFiles.has(hash)) {
+        const loading = loadFile(cache, file, signal).catch((error) => {
+          sharedFiles.delete(hash);
+          throw error;
+        });
+        sharedFiles.set(hash, loading);
+      }
+      const bytes = await sharedFiles.get(hash);
+      signal.throwIfAborted();
+      return bytes.slice(0);
+    }));
   }
 
   // src/search/translation/engine.js
   var api2 = globalThis.browser ?? globalThis.chrome;
   var packaged = (path) => api2.runtime.getURL("search/translation/" + path);
   var queue = Promise.resolve();
-  var pageQueue = Promise.resolve();
   var cancellation = new AbortController();
   var jobs = /* @__PURE__ */ new Map();
   var engine;
@@ -1683,22 +1674,34 @@
     signal.throwIfAborted();
     return new Promise((resolve, reject) => {
       const worker = new Worker(packaged("vendor/translator-worker.js"));
-      const timeout = setTimeout(() => finish(reject, new Error("Translation timed out.")), 2e4);
-      const abort = () => finish(reject, signal.reason);
+      const timeout = setTimeout(() => fail(new Error("Translation timed out.")), 2e4);
+      const abort = () => fail(signal.reason);
       signal.addEventListener("abort", abort, { once: true });
-      function finish(callback, result) {
+      function finish() {
         clearTimeout(timeout);
         signal.removeEventListener("abort", abort);
+        worker.onmessage = worker.onerror = worker.onmessageerror = null;
         worker.terminate();
-        callback(result);
+      }
+      function fail(error) {
+        finish();
+        reject(error);
       }
       worker.onmessage = ({ data }) => {
-        if (data.error) finish(reject, new Error(data.error));
-        else finish(resolve, data.texts);
+        if (!Array.isArray(data?.texts)) {
+          fail(new Error(data?.error || "Invalid translation response."));
+          return;
+        }
+        finish();
+        resolve(data.texts);
       };
-      worker.onerror = () => finish(reject, new Error("Translation worker failed."));
-      worker.onmessageerror = () => finish(reject, new Error("Invalid translation response."));
-      worker.postMessage({ files, texts, module }, files);
+      worker.onerror = () => fail(new Error("Translation worker failed."));
+      worker.onmessageerror = () => fail(new Error("Invalid translation response."));
+      try {
+        worker.postMessage({ files, texts, module }, files);
+      } catch (error) {
+        fail(error);
+      }
     });
   }
   async function browserTranslation(sourceLanguage, targetLanguage, texts, requestSignal) {
@@ -1728,77 +1731,19 @@
     if (target === "zh-Hans" && targetScripts.ja.test(output)) return false;
     return (targetScripts[target] || /\p{sc=Latin}/u).test(output);
   }
-  function pageText(original, output, target) {
-    if (!matchesTargetScript(output, target)) return;
-    const brand = /\bGitHub\b/gi;
-    const spellings = original.match(brand);
-    if (!spellings) return output;
-    const modelSpelling = /\bGitHu[bnd]\b/gi;
-    const pattern = output.match(brand)?.length === spellings.length ? brand : modelSpelling;
-    if (output.match(pattern)?.length !== spellings.length || original.match(pattern)?.length !== spellings.length) {
-      return output;
-    }
-    let index = 0;
-    return output.replace(pattern, () => spellings[index++]);
-  }
-  async function translatePair(source, target, texts, signal) {
+  async function translatePair(source, target, texts, signal, sharedFiles) {
     const ready = await browserTranslation(source, target, texts, signal).catch(() => void 0);
     if (ready?.every((text) => matchesTargetScript(text, target))) return ready;
     const timeout = AbortSignal.any([signal, AbortSignal.timeout(75e3)]);
-    const [files, module] = await Promise.all([modelFiles(source, target, timeout), compiledEngine()]);
+    const [files, module] = await Promise.all([modelFiles(source, target, timeout, sharedFiles), compiledEngine()]);
     return runWorker(files, texts, module, signal);
   }
-  async function translatePage(items, target) {
-    const result = items.map(({ source, text }) => source === target ? text : null);
-    const groups = /* @__PURE__ */ new Map();
-    items.forEach(({ source, text }, index) => {
-      if (!source || source === target) return;
-      if (!groups.has(source)) groups.set(source, []);
-      groups.get(source).push({ text, index });
-    });
-    const pending = [...groups];
-    const throughEnglish = [];
-    async function nextGroup() {
-      while (pending.length) {
-        const [source, group] = pending.shift();
-        try {
-          const signal = AbortSignal.timeout(16e4);
-          const texts = group.map((item) => item.text);
-          const usesPivot = source !== "en" && target !== "en";
-          const direct = usesPivot && await browserTranslation(source, target, texts, signal).catch(() => void 0);
-          const output = direct && direct.every((text) => matchesTargetScript(text, target)) ? direct : await translatePair(source, usesPivot ? "en" : target, texts, signal);
-          const final = !usesPivot || output === direct;
-          group.forEach(({ index, text: original }, offset) => {
-            const text = pageText(original, output[offset], final ? target : "en");
-            if (text === void 0) return;
-            if (final) result[index] = text;
-            else throughEnglish.push({ index, text });
-          });
-        } catch {
-        }
-      }
-    }
-    await Promise.all(Array.from({ length: Math.min(3, pending.length) }, nextGroup));
-    if (throughEnglish.length) {
-      try {
-        const texts = [...new Set(throughEnglish.map((item) => item.text))];
-        const output = await translatePair("en", target, texts, AbortSignal.timeout(1e5));
-        const translated = new Map(texts.map((text, index) => [text, output[index]]));
-        for (const { index, text } of throughEnglish) {
-          const value = pageText(text, translated.get(text), target);
-          if (value !== void 0) result[index] = value;
-        }
-      } catch {
-      }
-    }
-    return result;
-  }
   async function detectSource(fallback, texts, targets) {
-    const api5 = globalThis.LanguageDetector;
+    const api4 = globalThis.LanguageDetector;
     try {
-      if (!api5 || await api5.availability() !== "available") return fallback;
+      if (!api4 || await api4.availability() !== "available") return fallback;
       const signal = AbortSignal.timeout(1500);
-      const detector = await api5.create({ signal });
+      const detector = await api4.create({ signal });
       try {
         const [match, runnerUp] = await detector.detect(texts.join(" "), { signal });
         if (match?.confidence >= 0.65 && match.confidence - (runnerUp?.confidence || 0) >= 0.2) {
@@ -1816,7 +1761,8 @@
     const source = await detectSource(fallback, texts, targets);
     if (!source) return { failed: true };
     notify(0);
-    const english = source === "en" ? texts : await translatePair(source, "en", texts, signal);
+    const sharedFiles = /* @__PURE__ */ new Map();
+    const english = source === "en" ? texts : await translatePair(source, "en", texts, signal, sharedFiles);
     if (!english.every((text) => matchesTargetScript(text, "en"))) return { failed: true };
     const translations = new Map(source === "en" ? [] : [["en", english]]);
     const glossary = technicalTerms(english);
@@ -1833,7 +1779,7 @@
       while (pending.length && !signal.aborted) {
         const target = pending.shift();
         try {
-          const output = await translatePair("en", target, english, signal);
+          const output = await translatePair("en", target, english, signal, sharedFiles);
           if (output.every((text) => matchesTargetScript(text, target))) {
             translations.set(target, output);
             notify(translations.size);
@@ -1845,12 +1791,6 @@
     await Promise.all(Array.from({ length: 4 }, nextPairs));
     signal.throwIfAborted();
     return { translation: { source, entries: targets.filter((target) => translations.has(target)).map((target) => [target, translations.get(target)]) } };
-  }
-  function queuePageTranslation(items, target) {
-    const job = pageQueue.then(() => translatePage(items, target));
-    pageQueue = job.catch(() => {
-    });
-    return job;
   }
   function cancelQueryTranslations() {
     cancellation.abort();
@@ -1906,11 +1846,6 @@
       opening = void 0;
     }
   }
-  async function translatePageLocally(items, target) {
-    if (typeof document !== "undefined") return queuePageTranslation(items, target);
-    await openTranslator();
-    return api3.runtime.sendMessage({ type: "ghe-translate-page-batch", items, target });
-  }
   async function translateQueryLocally(message, notify) {
     if (typeof document !== "undefined") return queueQueryTranslation(message, notify);
     await openTranslator();
@@ -1926,22 +1861,22 @@
   {
     let reportProgress = function(progress) {
       const { tabId, requestId, ready, total } = progress;
-      void api5.tabs.sendMessage(
+      void api4.tabs.sendMessage(
         tabId,
         { type: "ghe-translation-progress", requestId, ready, total },
         { frameId: 0 }
       ).catch(() => {
       });
     };
-    const api5 = globalThis.browser ?? globalThis.chrome;
+    const api4 = globalThis.browser ?? globalThis.chrome;
     const { repositoryQuery, enabledKey } = globalThis.gheSearchScope;
     const plans = /* @__PURE__ */ new Map();
-    api5.storage.onChanged.addListener((changes, area) => {
+    api4.storage.onChanged.addListener((changes, area) => {
       if (area !== "local" || changes[enabledKey]?.newValue !== false) return;
       plans.clear();
       cancelTranslation();
     });
-    async function translate3(source, texts, targets, progress) {
+    async function translate2(source, texts, targets, progress) {
       const reply = await translateQueryLocally({ source, texts, targets, progress }, (ready) => {
         if (progress) reportProgress({ ...progress, ready, total: targets.length - 1 });
       });
@@ -1962,9 +1897,9 @@
           const known = technicalTerms(texts);
           if (known) return known;
           try {
-            const detect = api5.i18n.detectLanguage?.bind(api5.i18n);
+            const detect = api4.i18n.detectLanguage?.bind(api4.i18n);
             const source = await querySource(texts, languages, detect);
-            const result = await translate3(source, texts, targets, progress);
+            const result = await translate2(source, texts, targets, progress);
             failed = !result || result.entries.length !== targets.length - 1;
             if (result) return { source: result.source, translations: new Map(result.entries) };
           } catch {
@@ -1985,16 +1920,16 @@
       return job;
     }
     async function handle(query, progress) {
-      const prefs = await api5.storage.local.get(enabledKey);
+      const prefs = await api4.storage.local.get(enabledKey);
       if (prefs[enabledKey] !== true) return null;
       return { query, ...await variants(query, progress) };
     }
-    api5.runtime.onMessage.addListener((message, sender, reply) => {
-      if (message?.type === "ghe-translation-progress" && sender.id === api5.runtime.id && !sender.tab && sender.url === api5.runtime.getURL(translationDocument)) {
+    api4.runtime.onMessage.addListener((message, sender, reply) => {
+      if (message?.type === "ghe-translation-progress" && sender.id === api4.runtime.id && !sender.tab && sender.url === api4.runtime.getURL(translationDocument)) {
         reportProgress(message);
         return false;
       }
-      if (message?.type !== "ghe-repository-search" || sender.id !== api5.runtime.id || sender.frameId !== 0 || !sender.tab || (sender.origin ?? URL.parse(sender.url)?.origin) !== "https://github.com" || typeof message.href !== "string" || !URL.canParse(message.href)) return false;
+      if (message?.type !== "ghe-repository-search" || sender.id !== api4.runtime.id || sender.frameId !== 0 || !sender.tab || (sender.origin ?? URL.parse(sender.url)?.origin) !== "https://github.com" || typeof message.href !== "string" || !URL.canParse(message.href)) return false;
       const query = repositoryQuery(message.href);
       if (!query) return false;
       const tabId = sender.tab?.id;
@@ -2003,24 +1938,4 @@
       return true;
     });
   }
-
-  // src/site-translation/background.js
-  var api4 = globalThis.browser ?? globalThis.chrome;
-  function translate2(items, target, declared) {
-    const resolved = items.map(({ text, context, language }) => ({
-      text,
-      source: /\p{L}/u.test(text) ? pageSource(text, context, language, declared, languages) : target
-    }));
-    return translatePageLocally(resolved, target);
-  }
-  api4.runtime.onMessage.addListener((message, sender, reply) => {
-    if (!message || sender.id !== api4.runtime.id || sender.frameId !== 0 || !sender.tab || (sender.origin ?? URL.parse(sender.url)?.origin) !== "https://github.com") return false;
-    if (message.type === "ghe-page-language-list") {
-      reply(languages);
-      return false;
-    }
-    if (message.type !== "ghe-page-translate" || !languages.includes(message.target) || typeof message.declared !== "string" || message.declared.length > 45 || !Array.isArray(message.items) || !message.items.length || message.items.length > 64 || !message.items.every((item) => typeof item?.text === "string" && item.text.length <= 2400 && typeof item.language === "string" && item.language.length <= 45 && typeof item.context === "string" && item.context.length <= 640)) return false;
-    translate2(message.items, message.target, message.declared).then(reply, () => reply(null));
-    return true;
-  });
 })();

@@ -80,9 +80,23 @@ async function loadFile(cache, [file, gzipSize, size, hash], signal) {
   return bytes;
 }
 
-export async function modelFiles(source, target, signal) {
+export async function modelFiles(source, target, signal, sharedFiles) {
   const files = packs[source + "-" + target];
   if (!files) throw new Error("Unsupported translation direction.");
   const cache = await globalThis.caches?.open(cacheName).catch(() => undefined);
-  return Promise.all(files.map(file => loadFile(cache, file, signal)));
+  return Promise.all(files.map(async file => {
+    const hash = file[3];
+    if (!sharedFiles || aliases.get(hash).length < 2) return loadFile(cache, file, signal);
+    if (!sharedFiles.has(hash)) {
+      const loading = loadFile(cache, file, signal).catch(error => {
+        sharedFiles.delete(hash);
+        throw error;
+      });
+      sharedFiles.set(hash, loading);
+    }
+    const bytes = await sharedFiles.get(hash);
+    signal.throwIfAborted();
+    // The receiving worker takes ownership of its copy.
+    return bytes.slice(0);
+  }));
 }
