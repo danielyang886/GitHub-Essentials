@@ -1,4 +1,5 @@
-import { chromium } from "/__TOOLS__/node_modules/playwright-core/index.mjs";
+import { pathToFileURL } from "node:url";
+const {chromium}=await import(pathToFileURL(process.env.RUNNER_TEMP + "/browser-tools/node_modules/playwright-core/index.mjs"));
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,8 +9,7 @@ import assert from "node:assert/strict";
 
 const initial = "https://github.com/js-primer/js-primer";
 const folder = await mkdtemp(join(tmpdir(), "ghe-desktop-"));
-const binary = process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" :
-  "/usr/bin/google-chrome";
+const binary = process.env.GHE_BROWSER_BIN;
 const proc = spawn(binary, [
   "--headless=new", "--no-sandbox", "--no-first-run", "--no-default-browser-check",
   "--enable-unsafe-extension-debugging", "--disable-features=DisableLoadExtensionCommandLineSwitch",
@@ -83,4 +83,5 @@ try {
   await browser?.close().catch(()=>{});
   proc.kill();
 }
+
 

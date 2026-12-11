@@ -1,0 +1,47 @@
+name: Windows Brave and model fallback validation
+on:
+  push:
+    branches: [codex/safari-browser-validation]
+permissions:
+  contents: read
+jobs:
+  windows-brave:
+    runs-on: windows-2025
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the official Brave build against GitHub
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $bn='brave-v1.101.63-win32-x64.zip'
+          $base='https://github.com/brave/brave-browser/releases/download/v1.101.63/'
+          $archive=Join-Path $env:RUNNER_TEMP $bn
+          curl.exe --fail --location --connect-timeout 20 --max-time 230 --silent --show-error --output "$archive.sha256" ($base+$bn+'.sha256')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          curl.exe --fail --location --connect-timeout 20 --max-time 230 --silent --show-error --output $archive ($base+$bn)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sha=((Get-Content -LiteralPath "$archive.sha256" -TotalCount 1) -split '\s+')[0]
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash -ne $sha) { throw 'Brave release digest mismatch' }
+          $dist=Join-Path $env:RUNNER_TEMP 'brave-dist'
+          Expand-Archive -LiteralPath $archive -DestinationPath $dist
+          $exe=Get-ChildItem $dist -Recurse -Filter 'brave.exe' | Select-Object -First 1
+          if (!$exe) { throw 'No Brave executable in official release' }
+          (Get-AuthenticodeSignature -LiteralPath $exe.FullName).Status
+          $env:GHE_BROWSER_BIN=$exe.FullName
+          npm install --prefix (Join-Path $env:RUNNER_TEMP 'browser-tools') --no-audit --no-fund playwright-core@1.61.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node .github/chromium-validation.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: brave-windows-proof
+          path: ${{ runner.temp }}/chrome-evidence.json
+  model-failover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Simulate failure of the primary model host and load the official alternate
+        run: node .github/model-failover.mjs
+
