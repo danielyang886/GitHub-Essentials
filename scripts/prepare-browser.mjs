@@ -14,9 +14,11 @@ const destination = join(dist, browser);
 const manifest = JSON.parse(await readFile(join(source, "manifest.json"), "utf8"));
 
 manifest.background = { scripts: [manifest.background.service_worker] };
-if (browser === "safari") manifest.background.type = "module";
 manifest.permissions = manifest.permissions.filter(permission => permission !== "offscreen");
-if (browser === "firefox") {
+if (browser === "safari") {
+  // The native WebKit event page delivers extension messages with this entry type.
+  manifest.background.type = "module";
+} else {
   manifest.browser_specific_settings = {
     gecko: {
       id: "github-essentials@danielyang886.github.io",

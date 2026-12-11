@@ -2,8 +2,11 @@ import AppKit
 import WebKit
 
 @MainActor
-final class Harness: NSObject, WKWebExtensionControllerDelegate, WKWebExtensionWindow, WKWebExtensionTab {
+final class Harness: NSObject, WKWebExtensionControllerDelegate, WKWebExtensionWindow, WKWebExtensionTab, WKNavigationDelegate, WKDownloadDelegate {
     let controller = WKWebExtensionController()
+    var filename: String?
+    var destination: URL?
+    var finished = false
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1250, height: 850),
                           styleMask: [.titled, .resizable], backing: .buffered, defer: false)
     lazy var view: WKWebView = {
@@ -19,6 +22,33 @@ final class Harness: NSObject, WKWebExtensionControllerDelegate, WKWebExtensionW
     func window(for context: WKWebExtensionContext) -> (any WKWebExtensionWindow)? { self }
     func webView(for context: WKWebExtensionContext) -> WKWebView? { view }
     func url(for context: WKWebExtensionContext) -> URL? { view.url }
+
+    func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        action.shouldPerformDownload ? .download : .allow
+    }
+
+    func webView(_ view: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    func webView(_ view: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
+        filename = suggestedFilename
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        destination = url
+        return url
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        finished = true
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) {
+        print("File download error:", error.localizedDescription)
+    }
 
     func js(_ script: String) async throws -> Any? {
         try await view.evaluateJavaScript(script)
@@ -58,6 +88,7 @@ final class Harness: NSObject, WKWebExtensionControllerDelegate, WKWebExtensionW
         }
         controller.delegate = self
         window.contentView = view
+        view.navigationDelegate = self
         window.makeKeyAndOrderFront(nil)
         try controller.load(context)
         controller.didOpenWindow(self)
@@ -76,6 +107,17 @@ final class Harness: NSObject, WKWebExtensionControllerDelegate, WKWebExtensionW
         view.load(URLRequest(url: URL(string: "https://github.com/octocat/Hello-World")!))
         _ = try await waitFor("Array.from(document.querySelectorAll('button[aria-label]')).some(b=>b.getAttribute('aria-label') === 'Download file: README')")
         print("Refreshed original results and found the download control in actual GitHub")
+        _ = try await js("Array.from(document.querySelectorAll('button[aria-label]')).find(b=>b.getAttribute('aria-label') === 'Download file: README' && b.getClientRects().length)?.click()")
+        for _ in 0..<90 {
+            if finished { break }
+            try await Task.sleep(nanoseconds: 500_000_000)
+        }
+        guard finished, let url=destination, filename == "README",
+              let text=try? String(contentsOf:url, encoding:.utf8), text.localizedCaseInsensitiveContains("Hello World") else {
+            let status = try? await js("document.querySelector('.ghe-selection-notice [role=status]')?.textContent")
+            throw NSError(domain: "File verification", code: 2, userInfo:[NSLocalizedDescriptionKey:"Expected the downloaded README. Page status: " + String(describing:status)])
+        }
+        print("Downloaded and checked the real GitHub README")
     }
 }
 let app = NSApplication.shared

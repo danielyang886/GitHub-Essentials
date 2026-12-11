@@ -291,13 +291,8 @@ function sync() {
     state.area.empty?.removeAttribute("data-ghe-search-waiting");
     if (message || state.status) searchStatus(state, message || "");
   }
-  void supplement(state, query).then(settled, async error => {
-    document.documentElement.dataset.gheSearchError = String(error);
-    const info = await api.storage.local.get("gheTestBackground").catch(() => undefined);
-    const probe = await api.runtime.sendMessage({type:"ghe-test-background"}).catch(error => String(error));
-    document.documentElement.dataset.gheBackground = JSON.stringify({info,probe});
-    settled("Cross-language results are temporarily unavailable.");
-  });
+  void supplement(state, query).then(settled, () => settled(Date.now() < retryAt ?
+    "GitHub is limiting additional searches." : "Cross-language results are temporarily unavailable."));
 }
 
 function scheduleSync() {
