@@ -124,6 +124,12 @@ final class Harness: NSObject, WKWebExtensionControllerDelegate, WKWebExtensionW
     }
 
     func checkStandaloneHistory(from source: URL) async throws {
+        let nativeHistory = try await js("typeof window.navigation === 'object'") as? Bool
+        if nativeHistory != true {
+            try verify(ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26, "Navigation API is missing in the current WebKit")
+            print("Standalone history skipped: Navigation API is absent in this older system WebKit.")
+            return
+        }
         let historyCode = try String(contentsOf: source.appendingPathComponent("navigation/page.js"), encoding: .utf8)
         let standalone = """
         (() => {
@@ -218,7 +224,12 @@ final class Harness: NSObject, WKWebExtensionControllerDelegate, WKWebExtensionW
         view.load(URLRequest(url: URL(string: "https://github.com/peco/peco/releases/latest")!))
         _ = try await waitFor("location.pathname.startsWith('/peco/peco/releases/') && !!document.querySelector('#ghe-quick-download')")
         _ = try await js("document.querySelector('#ghe-quick-download').click()")
-        let macArchive = "Array.from(document.querySelectorAll('#ghe-download-panel a[download]')).find(a=>/peco.*(darwin|macos).*(zip|tar\\.gz)$/i.test(a.download))"
+        #if arch(arm64)
+        let localArchitecture = "arm64"
+        #else
+        let localArchitecture = "amd64"
+        #endif
+        let macArchive = "Array.from(document.querySelectorAll('#ghe-download-panel a[download]')).find(a=>/peco.*(darwin|macos).*\(localArchitecture).*(zip|tar\\.gz)$/i.test(a.download))"
         _ = try await waitFor("!!document.querySelector('#ghe-download-panel')", seconds: 35)
         _ = try await js("document.querySelector('#ghe-download-panel details')?.setAttribute('open','')")
         _ = try await waitFor("!!(\(macArchive))")

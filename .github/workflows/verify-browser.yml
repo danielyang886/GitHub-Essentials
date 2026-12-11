@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   chrome:
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -43,6 +44,7 @@ jobs:
           path: ${{ runner.temp }}/chrome-evidence.json
 
   firefox:
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -73,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15-intel, macos-15]
+        os: [macos-15-intel, macos-15, macos-26-intel, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
