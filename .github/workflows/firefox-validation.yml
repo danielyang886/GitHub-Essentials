@@ -1,0 +1,27 @@
+name: Firefox desktop final regression
+on:
+  push:
+    branches: [codex/safari-browser-validation]
+permissions:
+  contents: read
+jobs:
+  firefox:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the Firefox development extension and download
+        shell: pwsh
+        env:
+          MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1'
+        run: |
+          $entry=@((Join-Path $env:ProgramFiles 'Mozilla Firefox/firefox.exe'),(Join-Path ${env:ProgramFiles(x86)} 'Mozilla Firefox/firefox.exe')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if(!$entry) { throw 'Firefox is not present in the hosted Windows image' }
+          $env:GHE_BROWSER_BIN=$entry
+          node .github/firefox-validation.mjs (Resolve-Path src).Path
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: firefox-desktop-regression-proof
+          path: ${{ runner.temp }}/firefox-regression-0110.json

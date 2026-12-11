@@ -6,7 +6,11 @@ permissions:
   contents: read
 jobs:
   safari:
-    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [macos-15-intel, macos-15]
+    runs-on: ${{ matrix.platform }}
     timeout-minutes: 11
     steps:
       - uses: actions/checkout@v4
@@ -26,8 +30,13 @@ jobs:
           sudo -n dscl . -authonly ghetest "$local_password"
           target_uid=$(id -u ghetest)
           open 'x-apple.systempreferences:com.apple.ControlCenter-Settings.extension'
-          sleep 5
-          GHE_AX_APP=com.apple.systempreferences "$shared/safari-ui" dump >"$proof/control-settings.txt"
+          swift -e 'import ApplicationServices; print("Accessibility authorization", AXIsProcessTrusted())'
+          for attempt in $(seq 1 12); do
+            GHE_AX_APP=com.apple.systempreferences "$shared/safari-ui" dump >"$proof/control-settings.txt" 2>&1 || true
+            if grep -q 'controlcenter-userSwitcher-id' "$proof/control-settings.txt"; then break; fi
+            sleep 2
+          done
+          screencapture -x "$proof/control-center-settings.png" || true
           grep -i -C 6 'fast user' "$proof/control-settings.txt" || true
           GHE_AX_APP=com.apple.systempreferences "$shared/safari-ui" enable-user-switch
           sleep 2
@@ -92,8 +101,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: safari-gui-account-proof
+          name: safari-gui-account-proof-${{ matrix.platform }}
           path: ${{ runner.temp }}/safari-proof
+
 
 
 
