@@ -84,29 +84,19 @@ guard let safari = NSRunningApplication.runningApplications(withBundleIdentifier
 }
 let item = AXUIElementCreateApplication(safari.processIdentifier)
 if action == "enable-user-switch" {
-    guard var node = locate(item, 18, { label($0).localizedCaseInsensitiveContains("Fast User Switching") }) else {
-        print("Fast User Switching section was not exposed")
-        exit(8)
+    guard let control = locate(item, 20, { element in
+        (attribute(element, "AXRole") as? String) == "AXPopUpButton" &&
+        (attribute(element, "AXIdentifier") as? String) == "controlcenter-userSwitcher-id"
+    }) else {
+        print("Fast User Switching dropdown was not available")
+        exit(9)
     }
-    for _ in 0..<4 {
-        if let control = locate(node, 5, { element in
-            (attribute(element, "AXRole") as? String) == "AXPopUpButton" &&
-            (label(element).localizedCaseInsensitiveContains("Show in Menu Bar") ||
-             label(element).localizedCaseInsensitiveContains("Don't Show"))
-        }) {
-            let status = AXUIElementPerformAction(control, kAXPressAction as CFString)
-            print("Opened preference dropdown", status.rawValue, label(control))
-            Thread.sleep(forTimeInterval: 1)
-            if inspect(item, depth: 0, match: "Icon", action: "press") { exit(0) }
-            inspect(item, depth: 0, match: nil, action: "dump")
-            exit(10)
-        }
-        var parent: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(node, "AXParent" as CFString, &parent) == .success, let parent else { break }
-        node = parent as! AXUIElement
-    }
-    print("Fast User Switching dropdown was not available")
-    exit(9)
+    let status = AXUIElementPerformAction(control, kAXPressAction as CFString)
+    print("Opened Fast User Switching menu", status.rawValue, label(control))
+    Thread.sleep(forTimeInterval: 1)
+    if inspect(item, depth: 0, match: "Icon", action: "press") { exit(0) }
+    inspect(item, depth: 0, match: nil, action: "dump")
+    exit(10)
 } else if action == "settings" {
     safari.activate()
     key(43, flags: .maskCommand)
@@ -124,6 +114,7 @@ if action == "enable-user-switch" {
     let match = command.dropFirst().first
     if !inspect(item, depth: 0, match: match, action: action), match != nil { exit(1) }
 }
+
 
 
 

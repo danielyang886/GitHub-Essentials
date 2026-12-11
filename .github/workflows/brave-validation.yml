@@ -1,7 +1,7 @@
 name: Windows Brave and model fallback validation
 on:
   push:
-    branches: [codex/safari-browser-validation]
+    branches: [codex/nonexistent-brave-retry]
 permissions:
   contents: read
 jobs:

@@ -1,7 +1,7 @@
 name: Safari authorized GUI session
 on:
   push:
-    branches: [codex/nonexistent-safari-retry]
+    branches: [codex/safari-browser-validation]
 permissions:
   contents: read
 jobs:
