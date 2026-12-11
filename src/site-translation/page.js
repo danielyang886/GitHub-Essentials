@@ -1,7 +1,8 @@
 (() => {
   const api = globalThis.browser ?? globalThis.chrome;
   const sentences = new Intl.Segmenter(undefined, { granularity: "sentence" });
-  const unspacedTargets = new Set(["ja", "zh-Hans", "th"]);
+  const unspacedTargets = new Set(["ja", "zh-Hans"]);
+  const sentenceEnd = /[.!?。！？؟।…]$/u;
   const panel = document.createElement("details");
   panel.id = "ghe-site-translation";
   panel.translate = false;
@@ -210,14 +211,17 @@
         if (output.includes(undefined)) state.failed.add(node);
         let translation = "";
         let previousChanged = false;
+        let previousSentence = false;
         for (const [index, chunk] of chunks.entries()) {
           const value = output[index];
           const next = value === undefined ? chunk : chunk.replace(/\S[\s\S]*\S|\S/u, () => value);
           const changed = next !== chunk;
           if (!unspacedTargets.has(state.target) && (changed || previousChanged) &&
-              /[.!?؟।…]$/u.test(translation) && /^[\p{L}\p{N}]/u.test(next)) translation += " ";
+              (previousSentence || sentenceEnd.test(translation)) &&
+              !/\s$/u.test(translation) && /^[\p{L}\p{N}]/u.test(next)) translation += " ";
           translation += next;
           previousChanged = changed;
+          previousSentence = sentenceEnd.test(chunk);
         }
         if (translation === original) continue;
         state.originals.set(node, { original, translation });

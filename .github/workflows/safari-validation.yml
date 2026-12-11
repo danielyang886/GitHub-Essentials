@@ -1,27 +1,90 @@
-name: macOS WebKit extension validation
+name: Safari authorized GUI session
 on:
   push:
     branches: [codex/safari-browser-validation]
 permissions:
   contents: read
 jobs:
-  webkit:
+  safari:
     runs-on: macos-15-intel
-    timeout-minutes: 8
+    timeout-minutes: 11
     steps:
       - uses: actions/checkout@v4
-      - name: Run the exact extension in Apple's WebKit extension API
+      - name: Test Safari using a dedicated GUI account
         shell: bash
         run: |
           set -euo pipefail
-          sw_vers
-          xcodebuild -version
-          mkdir -p "$RUNNER_TEMP/webkit-evidence"
-          xcrun swiftc -target x86_64-apple-macos15.4 .github/webkit-validation.swift -o "$RUNNER_TEMP/webkit-validation" 2>&1 | tee "$RUNNER_TEMP/webkit-evidence/compile.log"
-          "$RUNNER_TEMP/webkit-validation" "$PWD/src" 2>&1 | tee "$RUNNER_TEMP/webkit-evidence/webkit.log"
+          proof="$RUNNER_TEMP/safari-proof"
+          mkdir -p "$proof"
+          shared=$(mktemp -d /Users/Shared/ghe-safari.XXXXXXXX)
+          chmod 755 "$shared"
+          ditto "$PWD/src" "$shared/src"
+          swiftc .github/safari-switch-validation.swift -o "$shared/safari-ui"
+          local_password="Ghe$(openssl rand -hex 14)"
+          echo "::add-mask::$local_password"
+          sudo -n sysadminctl -addUser ghetest -fullName "GHE Safari Test" -password "$local_password" -admin
+          sudo -n dscl . -authonly ghetest "$local_password"
+          target_uid=$(id -u ghetest)
+          defaults write com.apple.controlcenter "NSStatusItem Visible UserSwitcher" -bool true
+          defaults -currentHost write com.apple.controlcenter UserSwitcher -int 2
+          killall ControlCenter || true
+          sleep 4
+          GHE_AX_APP=com.apple.controlcenter "$shared/safari-ui" dump >"$proof/control-center.txt"
+          cat "$proof/control-center.txt"
+          if ! GHE_AX_APP=com.apple.controlcenter "$shared/safari-ui" press UserSwitcher; then
+            GHE_AX_APP=com.apple.controlcenter "$shared/safari-ui" press 'Fast User Switching'
+          fi
+          sleep 2
+          GHE_AX_APP=com.apple.controlcenter "$shared/safari-ui" dump >"$proof/user-menu.txt"
+          cat "$proof/user-menu.txt"
+          GHE_AX_APP=com.apple.controlcenter "$shared/safari-ui" press 'GHE Safari Test'
+          sleep 2
+          printf '%s\n' "$local_password" | "$shared/safari-ui" authenticate
+          sleep 10
+          stat -f '%Su' /dev/console | tee "$proof/active-user.txt"
+          test "$(cat "$proof/active-user.txt")" = ghetest
+          in_gui() {
+            sudo -n launchctl asuser "$target_uid" sudo -n -H -u ghetest "$@"
+          }
+          in_gui open -a Safari https://github.com/js-primer/js-primer
+          sleep 6
+          in_gui "$shared/safari-ui" settings
+          sleep 3
+          in_gui "$shared/safari-ui" press Advanced
+          sleep 2
+          in_gui "$shared/safari-ui" press ShowDevelopMenuCheckBox
+          sleep 2
+          in_gui "$shared/safari-ui" press Developer
+          sleep 2
+          in_gui "$shared/safari-ui" press AddTemporaryExtensionButton
+          sleep 2
+          printf '%s\n' "$local_password" | in_gui "$shared/safari-ui" authenticate
+          unset local_password
+          sleep 2
+          in_gui "$shared/safari-ui" folder "$shared/src"
+          sleep 4
+          in_gui "$shared/safari-ui" dump >"$proof/extension-settings.txt"
+          grep -i 'GitHub Essentials' "$proof/extension-settings.txt"
+          in_gui "$shared/safari-ui" press 'GitHub Essentials' || true
+          in_gui "$shared/safari-ui" close
+          in_gui open -a Safari https://github.com/js-primer/js-primer
+          sleep 6
+          in_gui "$shared/safari-ui" press 'Translate page'
+          sleep 3
+          in_gui "$shared/safari-ui" press Translate
+          for round in $(seq 1 25); do
+            if in_gui "$shared/safari-ui" find 'introduction to JavaScript based on'; then break; fi
+            sleep 4
+          done
+          in_gui "$shared/safari-ui" find 'introduction to JavaScript based on'
+          in_gui "$shared/safari-ui" dump >"$proof/site-translated.txt"
+          in_gui "$shared/safari-ui" press 'Show original'
+          sleep 1
+          in_gui "$shared/safari-ui" find 'この書籍はECMAScript 2015以降'
+          in_gui "$shared/safari-ui" dump >"$proof/site-restored.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: macos-webkit-extension
-          path: ${{ runner.temp }}/webkit-evidence
+          name: safari-gui-account-proof
+          path: ${{ runner.temp }}/safari-proof
 
