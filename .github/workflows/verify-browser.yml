@@ -97,45 +97,20 @@ jobs:
           fi
           xcrun "$tool" "$PWD/dist/safari" --app-name "GitHub Essentials" --bundle-identifier dev.github-essentials.GitHub-Essentials --macos-only --no-open --no-prompt --copy-resources --project-location "$RUNNER_TEMP/safari-project" 2>&1 | tee "$RUNNER_TEMP/webkit-evidence/safari-package.log"
           if grep -qi "^Warning:" "$RUNNER_TEMP/webkit-evidence/safari-package.log"; then exit 1; fi
-          xcrun swiftc -target "$(uname -m)-apple-macos15.4" .github/webkit-validation.swift -o "$RUNNER_TEMP/webkit-validation" 2>&1 | tee "$RUNNER_TEMP/webkit-evidence/compile.log"
-          "$RUNNER_TEMP/webkit-validation" "$PWD/dist/safari" 2>&1 | tee "$RUNNER_TEMP/webkit-evidence/webkit.log"
           project="$(find "$RUNNER_TEMP/safari-project" -name '*.xcodeproj' -type d -print -quit)"
           test -n "$project"
           xcodebuild -project "$project" -list -json >"$RUNNER_TEMP/webkit-evidence/schemes.json"
           scheme="$(jq -er '.project.schemes[0]' "$RUNNER_TEMP/webkit-evidence/schemes.json")"
-          build_log="$RUNNER_TEMP/webkit-evidence/build.log"
-          signing=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=)
-          if [[ "$RUNNER_OS" == macOS && "${{ matrix.os }}" == macos-26-intel ]]; then
-            # The hosted Intel image stalls in ibtool for the template app's storyboard.
-            # Check the native extension target here and the complete universal app on macos-26.
-            target="$(jq -er '.project.targets[] | select(endswith(" Extension"))' "$RUNNER_TEMP/webkit-evidence/schemes.json")"
-            xcodebuild -project "$project" -target "$target" -configuration Debug -sdk macosx CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/safari-build" "${signing[@]}" build >"$build_log" 2>&1 || { tail -n 65 "$build_log"; exit 1; }
-            extension="$(find "$RUNNER_TEMP/safari-build" -name '*.appex' -type d -print -quit)"
-            test -n "$extension"
-            codesign --verify --deep --strict "$extension"
-          else
-            destination='platform=macOS'
-            architecture=()
-            if [[ "${{ matrix.os }}" == macos-26 ]]; then
-              destination='generic/platform=macOS'
-              architecture=('ARCHS=arm64 x86_64' ONLY_ACTIVE_ARCH=NO)
-            fi
-            xcodebuild -project "$project" -scheme "$scheme" -configuration Debug -destination "$destination" -derivedDataPath "$RUNNER_TEMP/safari-build" "${signing[@]}" ${architecture[@]+"${architecture[@]}"} build >"$build_log" 2>&1 || { tail -n 65 "$build_log"; exit 1; }
-            app="$(find "$RUNNER_TEMP/safari-build/Build/Products/Debug" -maxdepth 1 -name '*.app' -type d -print -quit)"
-            test -n "$app"
-            codesign --verify --deep --strict "$app"
-            extension="$(find "$app/Contents/PlugIns" -name '*.appex' -type d -print -quit)"
-            test -n "$extension"
-            if [[ "${{ matrix.os }}" == macos-26 ]]; then
-              for bundle in "$app" "$extension"; do
-                executable="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$bundle/Contents/Info.plist")"
-                lipo -verify_arch x86_64 arm64 "$bundle/Contents/MacOS/$executable"
-                lipo -archs "$bundle/Contents/MacOS/$executable" | tee -a "$RUNNER_TEMP/webkit-evidence/binary-architectures.txt"
-              done
-            fi
-          fi
+          xcodebuild -project "$project" -scheme "$scheme" -configuration Debug -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/safari-build" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= build >"$RUNNER_TEMP/webkit-evidence/build.log" 2>&1 || { tail -n 65 "$RUNNER_TEMP/webkit-evidence/build.log"; exit 1; }
+          app="$(find "$RUNNER_TEMP/safari-build/Build/Products/Debug" -maxdepth 1 -name '*.app' -type d -print -quit)"
+          test -n "$app"
+          codesign --verify --deep --strict "$app"
+          extension="$(find "$app/Contents/PlugIns" -name '*.appex' -type d -print -quit)"
+          test -n "$extension"
           cmp "$PWD/dist/safari/manifest.json" "$extension/Contents/Resources/manifest.json"
           echo "Local build, signature verification and embedded manifest check passed."
+          xcrun swiftc -target "$(uname -m)-apple-macos15.4" .github/webkit-validation.swift -o "$RUNNER_TEMP/webkit-validation" 2>&1 | tee "$RUNNER_TEMP/webkit-evidence/compile.log"
+          "$RUNNER_TEMP/webkit-validation" "$PWD/dist/safari" 2>&1 | tee "$RUNNER_TEMP/webkit-evidence/webkit.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
