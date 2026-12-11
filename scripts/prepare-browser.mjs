@@ -13,12 +13,12 @@ const dist = join(root, "dist");
 const destination = join(dist, browser);
 const manifest = JSON.parse(await readFile(join(source, "manifest.json"), "utf8"));
 
-manifest.background = { scripts: [manifest.background.service_worker] };
+const background = manifest.background.service_worker;
 manifest.permissions = manifest.permissions.filter(permission => permission !== "offscreen");
 if (browser === "safari") {
-  // The native WebKit event page delivers extension messages with this entry type.
-  manifest.background.type = "module";
+  manifest.background = { page: "background.html" };
 } else {
+  manifest.background = { scripts: [background] };
   manifest.browser_specific_settings = {
     gecko: {
       id: "github-essentials@danielyang886.github.io",
@@ -40,5 +40,10 @@ if (existing) {
   await rm(destination, { recursive: true });
 }
 await cp(source, destination, { recursive: true });
+if (browser === "safari") {
+  // Use a module in the event page without Safari's unsupported manifest type key.
+  await writeFile(join(destination, manifest.background.page),
+    `<!doctype html>\n<meta charset="utf-8">\n<script type="module" src="${background}"></script>\n`);
+}
 await writeFile(join(destination, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
 console.log(destination);
