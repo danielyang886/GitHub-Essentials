@@ -1,7 +1,7 @@
 name: Safari authorized GUI session
 on:
   push:
-    branches: [codex/nonexistent-safari-retry]
+    branches: [codex/safari-browser-validation]
 permissions:
   contents: read
 jobs:
@@ -20,7 +20,7 @@ jobs:
           chmod 755 "$shared"
           ditto "$PWD/src" "$shared/src"
           swiftc .github/safari-switch-validation.swift -o "$shared/safari-ui"
-          local_password="Ghe$(openssl rand -hex 14)"
+          local_password="ghe$(openssl rand -hex 14)"
           echo "::add-mask::$local_password"
           sudo -n sysadminctl -addUser ghetest -fullName "GHE Safari Test" -password "$local_password" -admin
           sudo -n dscl . -authonly ghetest "$local_password"
@@ -33,16 +33,21 @@ jobs:
           sleep 2
           GHE_AX_APP=com.apple.controlcenter "$shared/safari-ui" dump >"$proof/control-center.txt"
           cat "$proof/control-center.txt"
-          if ! GHE_AX_APP=com.apple.controlcenter "$shared/safari-ui" press UserSwitcher; then
-            GHE_AX_APP=com.apple.controlcenter "$shared/safari-ui" press 'Fast User Switching'
+          if ! GHE_AX_APP=com.apple.controlcenter "$shared/safari-ui" press com.apple.menuextra.user; then
+            GHE_AX_APP=com.apple.controlcenter "$shared/safari-ui" press 'User'
           fi
           sleep 2
           GHE_AX_APP=com.apple.controlcenter "$shared/safari-ui" dump >"$proof/user-menu.txt"
           cat "$proof/user-menu.txt"
           GHE_AX_APP=com.apple.controlcenter "$shared/safari-ui" press 'GHE Safari Test'
           sleep 2
-          printf '%s\n' "$local_password" | "$shared/safari-ui" authenticate
+          GHE_AX_APP=com.apple.loginwindow "$shared/safari-ui" dump >"$proof/console-login.txt" 2>&1 || true
+          screencapture -x "$proof/login-window-before.png" || true
+          if [ "$(stat -f '%Su' /dev/console)" = root ]; then
+            printf '%s\n' "$local_password" | sudo -n "$shared/safari-ui" authenticate-keys
+          fi
           sleep 10
+          screencapture -x "$proof/login-window-after.png" || true
           stat -f '%Su' /dev/console | tee "$proof/active-user.txt"
           test "$(cat "$proof/active-user.txt")" = ghetest
           in_gui() {
@@ -89,5 +94,7 @@ jobs:
         with:
           name: safari-gui-account-proof
           path: ${{ runner.temp }}/safari-proof
+
+
 
 

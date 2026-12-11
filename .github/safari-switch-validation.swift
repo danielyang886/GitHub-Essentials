@@ -64,6 +64,19 @@ func paste(_ text: String) {
 
 let command = CommandLine.arguments.dropFirst()
 let action = command.first ?? "dump"
+if action == "authenticate-keys", let password = readLine() {
+    let keyboard: [Character: CGKeyCode] = [
+        "a": 0, "b": 11, "c": 8, "d": 2, "e": 14, "f": 3, "g": 5, "h": 4,
+        "0": 29, "1": 18, "2": 19, "3": 20, "4": 21, "5": 23, "6": 22, "7": 26, "8": 28, "9": 25
+    ]
+    for char in password {
+        guard let code = keyboard[char] else { exit(21) }
+        key(code, flags: [])
+        Thread.sleep(forTimeInterval: 0.06)
+    }
+    key(36, flags: [])
+    exit(0)
+}
 if action == "authenticate", let password = readLine() {
     let units = Array(password.utf16)
     for down in [true, false] {
@@ -114,6 +127,7 @@ if action == "enable-user-switch" {
     let match = command.dropFirst().first
     if !inspect(item, depth: 0, match: match, action: action), match != nil { exit(1) }
 }
+
 
 
 

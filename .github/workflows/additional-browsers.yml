@@ -1,7 +1,7 @@
 name: Additional desktop browser regression
 on:
   push:
-    branches: [codex/safari-browser-validation]
+    branches: [codex/nonexistent-desktop-retry]
 permissions:
   contents: read
 jobs:
