@@ -1,4 +1,4 @@
-import { cancelQueryTranslations, queuePageTranslation, queueQueryTranslation } from "./engine.js";
+import { cancelQueryTranslations, queueQueryTranslation } from "./engine.js";
 
 const api = globalThis.browser ?? globalThis.chrome;
 export const translationDocument = "search/translation/index.html";
@@ -27,12 +27,6 @@ async function openTranslator() {
   } finally {
     opening = undefined;
   }
-}
-
-export async function translatePageLocally(items, target) {
-  if (typeof document !== "undefined") return queuePageTranslation(items, target);
-  await openTranslator();
-  return api.runtime.sendMessage({ type: "ghe-translate-page-batch", items, target });
 }
 
 export async function translateQueryLocally(message, notify) {

@@ -265,26 +265,33 @@
       fallback
     };
   }
-  async function mergedPage(merge, page, compare, load, signal) {
+  async function mergedPage(merge, page, compare, load, signal, parallel = 1) {
     const end = page * pageSize;
     const hasUnreadMatch = () => merge.streams.some((stream) => stream.rows.some((row) => !merge.ids.has(row.id) && !merge.keys.has(row.key)));
+    async function read(stream) {
+      try {
+        const result = await load(stream.query, stream.page);
+        if (result) return result;
+        throw new Error("GitHub search page unavailable.");
+      } catch (error) {
+        signal.throwIfAborted();
+        if (!stream.optional) throw error;
+      }
+    }
     while (merge.items.length < end || merge.items.length === end && !hasUnreadMatch()) {
-      signal.throwIfAborted();
-      let best;
-      for (const stream of merge.streams) {
-        if (!stream.rows.length && stream.page) {
-          let result;
-          try {
-            result = await load(stream.query, stream.page);
-            if (!result) throw new Error("GitHub search page unavailable.");
-          } catch (error) {
-            signal.throwIfAborted();
-            if (!stream.optional) throw error;
+      const missing = merge.streams.filter((stream) => !stream.rows.length && stream.page);
+      for (let offset = 0; offset < missing.length; offset += parallel) {
+        signal.throwIfAborted();
+        const batch = missing.slice(offset, offset + parallel);
+        const results = await Promise.all(batch.map(read));
+        signal.throwIfAborted();
+        for (const [index, stream] of batch.entries()) {
+          const result = results[index];
+          if (!result) {
             merge.incomplete = true;
             stream.page = 0;
             continue;
           }
-          signal.throwIfAborted();
           if (stream.page === 1) {
             stream.total = result.total;
             if (result.languageGroup) merge.languageGroups.push(result.languageGroup);
@@ -295,6 +302,10 @@
           stream.rows = result.rows;
           stream.page = stream.page < result.pages && result.rows.length ? stream.page + 1 : 0;
         }
+      }
+      signal.throwIfAborted();
+      let best;
+      for (const stream of merge.streams) {
         if (stream.rows.length && (!best || compare(stream.rows[0], best.rows[0]) < 0)) best = stream;
       }
       if (page === 1 && merge.fallback && merge.streams.every((stream) => stream.total === 0)) {
@@ -566,7 +577,8 @@
       state.page,
       compare,
       (value, page) => load(value, page, order),
-      state.abort.signal
+      state.abort.signal,
+      order.field === "forks" ? 1 : 2
     );
     if (output.incomplete) incomplete = Date.now() < retryAt ? "GitHub is limiting additional searches." : "Some languages could not be searched.";
     if (output.rows.length && state.session.merge.streams.some((stream) => stream.optional && stream.total > 0) && isCurrent(state)) render(state, output);

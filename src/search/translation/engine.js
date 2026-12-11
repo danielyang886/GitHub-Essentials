@@ -5,7 +5,6 @@ import { technicalTerms } from "./terms.mjs";
 const api = globalThis.browser ?? globalThis.chrome;
 const packaged = path => api.runtime.getURL("search/translation/" + path);
 let queue = Promise.resolve();
-let pageQueue = Promise.resolve();
 let cancellation = new AbortController();
 const jobs = new Map();
 let engine;
@@ -27,24 +26,37 @@ function runWorker(files, texts, module, signal) {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const worker = new Worker(packaged("vendor/translator-worker.js"));
-    const timeout = setTimeout(() => finish(reject, new Error("Translation timed out.")), 20000);
-    const abort = () => finish(reject, signal.reason);
+    const timeout = setTimeout(() => fail(new Error("Translation timed out.")), 20000);
+    const abort = () => fail(signal.reason);
     signal.addEventListener("abort", abort, { once: true });
 
-    function finish(callback, result) {
+    function finish() {
       clearTimeout(timeout);
       signal.removeEventListener("abort", abort);
+      worker.onmessage = worker.onerror = worker.onmessageerror = null;
       worker.terminate();
-      callback(result);
+    }
+
+    function fail(error) {
+      finish();
+      reject(error);
     }
 
     worker.onmessage = ({ data }) => {
-      if (data.error) finish(reject, new Error(data.error));
-      else finish(resolve, data.texts);
+      if (!Array.isArray(data?.texts)) {
+        fail(new Error(data?.error || "Invalid translation response."));
+        return;
+      }
+      finish();
+      resolve(data.texts);
     };
-    worker.onerror = () => finish(reject, new Error("Translation worker failed."));
-    worker.onmessageerror = () => finish(reject, new Error("Invalid translation response."));
-    worker.postMessage({ files, texts, module }, files);
+    worker.onerror = () => fail(new Error("Translation worker failed."));
+    worker.onmessageerror = () => fail(new Error("Invalid translation response."));
+    try {
+      worker.postMessage({ files, texts, module }, files);
+    } catch (error) {
+      fail(error);
+    }
   });
 }
 
@@ -74,74 +86,12 @@ function matchesTargetScript(output, target) {
   return (targetScripts[target] || /\p{sc=Latin}/u).test(output);
 }
 
-function pageText(original, output, target) {
-  if (!matchesTargetScript(output, target)) return;
-  const brand = /\bGitHub\b/gi;
-  const spellings = original.match(brand);
-  if (!spellings) return output;
-  // The Spanish model can emit GitHud or GitHun. Repair these only when
-  // they account for the original GitHub occurrences and were not in the input.
-  const modelSpelling = /\bGitHu[bnd]\b/gi;
-  const pattern = output.match(brand)?.length === spellings.length ? brand : modelSpelling;
-  if (output.match(pattern)?.length !== spellings.length || original.match(pattern)?.length !== spellings.length) {
-    return output;
-  }
-  let index = 0;
-  return output.replace(pattern, () => spellings[index++]);
-}
-
-async function translatePair(source, target, texts, signal) {
+async function translatePair(source, target, texts, signal, sharedFiles) {
   const ready = await browserTranslation(source, target, texts, signal).catch(() => undefined);
   if (ready?.every(text => matchesTargetScript(text, target))) return ready;
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(75000)]);
-  const [files, module] = await Promise.all([modelFiles(source, target, timeout), compiledEngine()]);
+  const [files, module] = await Promise.all([modelFiles(source, target, timeout, sharedFiles), compiledEngine()]);
   return runWorker(files, texts, module, signal);
-}
-
-async function translatePage(items, target) {
-  const result = items.map(({ source, text }) => source === target ? text : null);
-  const groups = new Map();
-  items.forEach(({ source, text }, index) => {
-    if (!source || source === target) return;
-    if (!groups.has(source)) groups.set(source, []);
-    groups.get(source).push({ text, index });
-  });
-
-  const pending = [...groups];
-  const throughEnglish = [];
-  async function nextGroup() {
-    while (pending.length) {
-      const [source, group] = pending.shift();
-      try {
-        const signal = AbortSignal.timeout(160000);
-        const texts = group.map(item => item.text);
-        const usesPivot = source !== "en" && target !== "en";
-        const direct = usesPivot && await browserTranslation(source, target, texts, signal).catch(() => undefined);
-        const output = direct && direct.every(text => matchesTargetScript(text, target)) ? direct :
-          await translatePair(source, usesPivot ? "en" : target, texts, signal);
-        const final = !usesPivot || output === direct;
-        group.forEach(({ index, text: original }, offset) => {
-          const text = pageText(original, output[offset], final ? target : "en");
-          if (text === undefined) return;
-          if (final) result[index] = text;
-          else throughEnglish.push({ index, text });
-        });
-      } catch { /* A failed language group keeps its original text. */ }
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(3, pending.length) }, nextGroup));
-  if (throughEnglish.length) {
-    try {
-      const texts = [...new Set(throughEnglish.map(item => item.text))];
-      const output = await translatePair("en", target, texts, AbortSignal.timeout(100000));
-      const translated = new Map(texts.map((text, index) => [text, output[index]]));
-      for (const { index, text } of throughEnglish) {
-        const value = pageText(text, translated.get(text), target);
-        if (value !== undefined) result[index] = value;
-      }
-    } catch { /* Source text remains available if the target model fails. */ }
-  }
-  return result;
 }
 
 async function detectSource(fallback, texts, targets) {
@@ -167,7 +117,8 @@ async function translate(fallback, texts, targets, signal, notify) {
   const source = await detectSource(fallback, texts, targets);
   if (!source) return { failed: true };
   notify(0);
-  const english = source === "en" ? texts : await translatePair(source, "en", texts, signal);
+  const sharedFiles = new Map();
+  const english = source === "en" ? texts : await translatePair(source, "en", texts, signal, sharedFiles);
   if (!english.every(text => matchesTargetScript(text, "en"))) return { failed: true };
   const translations = new Map(source === "en" ? [] : [["en", english]]);
   // The remaining models would all receive this same English text.
@@ -186,7 +137,7 @@ async function translate(fallback, texts, targets, signal, notify) {
     while (pending.length && !signal.aborted) {
       const target = pending.shift();
       try {
-        const output = await translatePair("en", target, english, signal);
+        const output = await translatePair("en", target, english, signal, sharedFiles);
         if (output.every(text => matchesTargetScript(text, target))) {
           translations.set(target, output);
           notify(translations.size);
@@ -199,12 +150,6 @@ async function translate(fallback, texts, targets, signal, notify) {
   signal.throwIfAborted();
   return { translation: { source, entries: targets.filter(target => translations.has(target))
     .map(target => [target, translations.get(target)]) } };
-}
-
-export function queuePageTranslation(items, target) {
-  const job = pageQueue.then(() => translatePage(items, target));
-  pageQueue = job.catch(() => {});
-  return job;
 }
 
 export function cancelQueryTranslations() {

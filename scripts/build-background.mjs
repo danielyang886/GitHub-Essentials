@@ -4,9 +4,8 @@ import { build } from "esbuild";
 
 const root = new URL("../", import.meta.url);
 const manifest = JSON.parse(await readFile(new URL("src/manifest.json", root), "utf8"));
-if (manifest.background?.service_worker !== "background.js" ||
-    manifest.background.scripts?.join() !== "background.js" || manifest.background.type !== "module") {
-  throw new Error("The manifest must register the bundled background for workers and background pages.");
+if (manifest.background?.service_worker !== "background.js" || Object.keys(manifest.background).length !== 1) {
+  throw new Error("The Chromium manifest must register the bundled classic background worker.");
 }
 
 for (const [entry, outputPath] of [

@@ -1,0 +1,96 @@
+name: Verify GitHub Essentials 0.12 on desktop browsers
+
+on:
+  push:
+    branches: [codex/0.12-browser-validation]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  chrome:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15-intel, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - name: Load the extension in installed Google Chrome
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = macOS ]; then
+            sw_vers
+            export GHE_BROWSER_BIN="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+          else
+            lsb_release -ds
+            export GHE_BROWSER_BIN="$(command -v google-chrome)"
+          fi
+          uname -m
+          npm install --prefix "$RUNNER_TEMP/browser-tools" --no-audit --no-fund playwright-core@1.61.0
+          export GHE_PLAYWRIGHT="$RUNNER_TEMP/browser-tools/node_modules/playwright-core/index.mjs"
+          export GHE_HEADLESS=1
+          export GHE_EVIDENCE="$RUNNER_TEMP/chrome-evidence.json"
+          node .github/chromium-regression.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chrome-${{ matrix.os }}
+          path: ${{ runner.temp }}/chrome-evidence.json
+
+  firefox:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - uses: browser-actions/setup-firefox@v1
+        id: firefox
+      - name: Verify Firefox with native web navigation and file downloads
+        shell: bash
+        env:
+          GHE_BROWSER_BIN: ${{ steps.firefox.outputs.firefox-path }}
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = macOS ]; then sw_vers; else lsb_release -ds; fi
+          uname -m
+          node scripts/prepare-browser.mjs firefox
+          node .github/firefox-validation.mjs "$PWD/dist/firefox"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: firefox-${{ matrix.os }}
+          path: ${{ runner.temp }}/firefox-regression-0120.json
+
+  webkit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the Safari package in Apple WebKit
+        shell: bash
+        run: |
+          set -euo pipefail
+          sw_vers
+          uname -m
+          xcodebuild -version
+          /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' /Applications/Safari.app/Contents/Info.plist
+          node scripts/prepare-browser.mjs safari
+          mkdir -p "$RUNNER_TEMP/webkit-evidence"
+          xcrun swiftc .github/webkit-validation.swift -o "$RUNNER_TEMP/webkit-validation" 2>&1 | tee "$RUNNER_TEMP/webkit-evidence/compile.log"
+          "$RUNNER_TEMP/webkit-validation" "$PWD/dist/safari" 2>&1 | tee "$RUNNER_TEMP/webkit-evidence/webkit.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-webkit-${{ matrix.os }}
+          path: ${{ runner.temp }}/webkit-evidence

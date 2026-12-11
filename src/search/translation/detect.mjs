@@ -19,29 +19,6 @@ function localEvidence(text, languages) {
   };
 }
 
-export function pageSource(text, context, tagged, declared, languages) {
-  const script = scriptLanguage(text);
-  if (script) return script;
-  const tag = supportedLanguage(tagged, languages);
-  const local = localEvidence(text, languages);
-  if (han.test(text) && !latin.test(text)) {
-    if (tag === "ja" || tag === "zh-Hans") return tag;
-    if (scriptLanguage(context) === "ja" || local.language === "ja" && local.margin >= 0.1) return "ja";
-    return "zh-Hans";
-  }
-  const confidentClause = local.language && local.margin >= 0.055 &&
-    text.trim().split(/\s+/u).length >= 4;
-  if (local.reliable && (local.margin >= 0.1 || confidentClause) && (local.language || !tag)) {
-    return local.language || (indonesianHints.has(local.raw) ? "id" : undefined);
-  }
-  if (tag) return tag;
-  if (tagged && tagged !== "und") return;
-  const nearby = context === text || !context ? local : localEvidence(context, languages);
-  if (nearby.reliable && nearby.margin >= 0.05 && nearby.language) return nearby.language;
-  if (local.language && local.reliable && local.margin >= 0.055) return local.language;
-  return supportedLanguage(declared, languages) || local.language;
-}
-
 export async function querySource(texts, languages, detectLanguage) {
   const known = technicalTerms(texts)?.source;
   if (languages.includes(known)) return known;

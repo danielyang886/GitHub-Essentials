@@ -32,27 +32,36 @@ export function createMerge(queries, original, fallback) {
 
 // Read another upstream page only when its first unread row is needed to
 // determine the next result. Each source is already ordered by GitHub.
-export async function mergedPage(merge, page, compare, load, signal) {
+export async function mergedPage(merge, page, compare, load, signal, parallel = 1) {
   const end = page * pageSize;
   const hasUnreadMatch = () => merge.streams.some(stream => stream.rows.some(row =>
     !merge.ids.has(row.id) && !merge.keys.has(row.key)));
+
+  async function read(stream) {
+    try {
+      const result = await load(stream.query, stream.page);
+      if (result) return result;
+      throw new Error("GitHub search page unavailable.");
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!stream.optional) throw error;
+    }
+  }
+
   while (merge.items.length < end || (merge.items.length === end && !hasUnreadMatch())) {
-    signal.throwIfAborted();
-    let best;
-    for (const stream of merge.streams) {
-      if (!stream.rows.length && stream.page) {
-        let result;
-        try {
-          result = await load(stream.query, stream.page);
-          if (!result) throw new Error("GitHub search page unavailable.");
-        } catch (error) {
-          signal.throwIfAborted();
-          if (!stream.optional) throw error;
+    const missing = merge.streams.filter(stream => !stream.rows.length && stream.page);
+    for (let offset = 0; offset < missing.length; offset += parallel) {
+      signal.throwIfAborted();
+      const batch = missing.slice(offset, offset + parallel);
+      const results = await Promise.all(batch.map(read));
+      signal.throwIfAborted();
+      for (const [index, stream] of batch.entries()) {
+        const result = results[index];
+        if (!result) {
           merge.incomplete = true;
           stream.page = 0;
           continue;
         }
-        signal.throwIfAborted();
         if (stream.page === 1) {
           stream.total = result.total;
           if (result.languageGroup) merge.languageGroups.push(result.languageGroup);
@@ -63,6 +72,10 @@ export async function mergedPage(merge, page, compare, load, signal) {
         stream.rows = result.rows;
         stream.page = stream.page < result.pages && result.rows.length ? stream.page + 1 : 0;
       }
+    }
+    signal.throwIfAborted();
+    let best;
+    for (const stream of merge.streams) {
       if (stream.rows.length && (!best || compare(stream.rows[0], best.rows[0]) < 0)) best = stream;
     }
     // Batched alternatives use exact phrases. Try ordinary term matching once

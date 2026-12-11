@@ -1,11 +1,7 @@
-import { cancelQueryTranslations, queuePageTranslation, queueQueryTranslation } from "./engine.js";
+import { cancelQueryTranslations, queueQueryTranslation } from "./engine.js";
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id || sender.tab || !message) return false;
-  if (message.type === "ghe-translate-page-batch") {
-    queuePageTranslation(message.items, message.target).then(reply, () => reply(null));
-    return true;
-  }
   if (message.type === "ghe-cancel-translation") {
     cancelQueryTranslations();
     return false;
