@@ -1,6 +1,6 @@
 import net from "node:net";
 import assert from "node:assert/strict";
-import {spawn} from "node:child_process";
+import {execFileSync, spawn} from "node:child_process";
 import {resolve} from "node:path";
 import {mkdir,writeFile} from "node:fs/promises";
 import {setTimeout as wait} from "node:timers/promises";
@@ -56,8 +56,8 @@ try {
     assert.deepEqual(evidence.manifest, []);
     await context("content");
     const send = async (script, args = []) => (await execute(script,args)).value;
-    const eventually = async script => {
-      for (let time=0;time<130;time++) {
+    const eventually = async (script, rounds = 130) => {
+      for (let time=0;time<rounds;time++) {
         const result=await send(script);
         if (result) return result;
         await wait(500);
@@ -70,6 +70,17 @@ try {
     await send("document.querySelector('#ghe-cross-language-toggle').click()");
     evidence.search=await eventually("return document.querySelectorAll('[data-ghe-search-row]').length");
     assert(evidence.search > 0);
+    if (process.env.GHE_MODEL_QUERY) {
+      const q = process.env.GHE_MODEL_QUERY;
+      const query = new URLSearchParams({q, type:"repositories", s:"stars", o:"desc"});
+      const started = performance.now();
+      await run("WebDriver:Navigate", {url:"https://github.com/search?" + query});
+      const rows = await eventually("const rows=[...document.querySelectorAll('[data-ghe-search-row]')].map(row=>row.querySelector('h3 a')?.href).filter(Boolean); return rows.length ? rows : null;", 290);
+      evidence.model = { query:q, rows, ms:Math.round(performance.now()-started), url:await send("return location.href") };
+      assert.equal(new URL(evidence.model.url).searchParams.get("q"), q);
+      assert.equal(new Set(rows).size, rows.length);
+      assert(rows.some(url => /\/(gh-ost|sql-migrate)$/i.test(url)), rows.join("\n"));
+    }
     await send("document.querySelector('#ghe-cross-language-toggle').click()");
     await eventually("return !document.querySelector('[data-ghe-search-row]')");
     await run("WebDriver:Refresh");
@@ -89,6 +100,24 @@ try {
       await wait(600);
     }
     assert.equal(evidence.download,"README");
+    if (process.env.GHE_FOLDER_DOWNLOAD === "1") {
+      await run("WebDriver:Navigate",{url:"https://github.com/pallets/click/tree/8.1.7/examples"});
+      await eventually("return [...document.querySelectorAll('button')].some(el=>el.getAttribute('aria-label')==='Download folder: complex' && el.getClientRects().length)");
+      await send("[...document.querySelectorAll('button')].find(el=>el.getAttribute('aria-label')==='Download folder: complex' && el.getClientRects().length).click()");
+      const archive = resolve(download, "complex.zip");
+      for(let index=0;index<65;index++) {
+        const bytes = await readFile(archive).catch(()=>null);
+        if (bytes && bytes.subarray(0,2).toString() === "PK") {
+          const entries = execFileSync("/usr/bin/unzip", ["-Z1", archive], {encoding:"utf8"}).trim().split(/\r?\n/);
+          assert(entries.some(entry => entry.endsWith(".py")), entries.join("\n"));
+          execFileSync("/usr/bin/unzip", ["-t", archive], {stdio:"ignore"});
+          evidence.folder = {name:"complex.zip", entries};
+          break;
+        }
+        await wait(600);
+      }
+      assert.equal(evidence.folder?.name, "complex.zip");
+    }
     console.log(JSON.stringify(evidence));
   } catch (error) {
     evidence.error=String(error.stack);
