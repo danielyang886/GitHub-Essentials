@@ -1,0 +1,105 @@
+name: Verify Safari Settings and temporary-extension authorization
+on:
+  push:
+    branches: [codex/0.12-browser-validation]
+    paths: [.github/workflows/verify-safari-settings.yml]
+permissions:
+  contents: read
+jobs:
+  safari-container:
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build, register, and inspect the 0.12.0 extension in desktop Safari
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:src)" = cb3699b97150c1acff786fb516054965d23005fc
+          evidence="$RUNNER_TEMP/safari-settings-proof"
+          mkdir -p "$evidence"
+          xcodebuild -version | tee "$evidence/xcode.txt"
+          sw_vers | tee "$evidence/macos.txt"
+          uname -m | tee "$evidence/arch.txt"
+          /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' /Applications/Safari.app/Contents/Info.plist | tee "$evidence/safari-version.txt"
+          security find-identity -v -p codesigning | tail -n 1 > "$evidence/signing-id-count.txt"
+          node scripts/prepare-browser.mjs safari
+          if xcrun --find safari-web-extension-packager >/dev/null 2>&1; then
+            packager=safari-web-extension-packager
+          else
+            packager=safari-web-extension-converter
+          fi
+          xcrun "$packager" "$PWD/dist/safari" --app-name "GitHub Essentials" --bundle-identifier dev.github-essentials.test --macos-only --no-open --no-prompt --copy-resources --project-location "$RUNNER_TEMP/safari-project" 2>&1 | tee "$evidence/packager.txt"
+          if grep -qi '^Warning:' "$evidence/packager.txt"; then exit 1; fi
+          project="$(find "$RUNNER_TEMP/safari-project" -name '*.xcodeproj' -type d -print -quit)"
+          test -n "$project"
+          xcodebuild -project "$project" -list -json >"$evidence/schemes.json"
+          scheme="$(jq -er '.project.schemes[0]' "$evidence/schemes.json")"
+          xcodebuild -project "$project" -scheme "$scheme" -configuration Debug -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/safari-build" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= build >"$evidence/build.log" 2>&1 || { tail -n 65 "$evidence/build.log"; exit 1; }
+          app="$(find "$RUNNER_TEMP/safari-build/Build/Products/Debug" -maxdepth 1 -name '*.app' -type d -print -quit)"
+          test -n "$app"
+          codesign --verify --deep --strict "$app"
+          appex="$(find "$app/Contents/PlugIns" -name '*.appex' -type d -print -quit)"
+          test -n "$appex"
+          cmp "$PWD/dist/safari/manifest.json" "$appex/Contents/Resources/manifest.json"
+          codesign -dvv "$appex" 2>"$evidence/extension-signature.txt"
+          xcrun swiftc .github/safari-desktop-observer.swift -o "$RUNNER_TEMP/safari-ui"
+          extension_id="$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$appex/Contents/Info.plist")"
+          mkdir -p "$HOME/Applications"
+          installed="$HOME/Applications/GHE Desktop Validation.app"
+          ditto "$app" "$installed"
+          open -a "$installed"
+          sleep 4
+          pluginkit -mAvvv -p com.apple.Safari.web-extension | grep -F "$extension_id" >"$evidence/registered-extension.txt" || true
+          open -a Safari https://github.com/octocat/Hello-World
+          for attempt in $(seq 1 12); do
+            "$RUNNER_TEMP/safari-ui" dump >"$evidence/live-repository.txt" 2>&1 || true
+            if grep -qi 'Hello-World' "$evidence/live-repository.txt"; then break; fi
+            sleep 2
+          done
+          grep -qi 'Hello-World' "$evidence/live-repository.txt"
+          "$RUNNER_TEMP/safari-ui" settings
+          sleep 2
+          "$RUNNER_TEMP/safari-ui" dump >"$evidence/settings.txt"
+          if "$RUNNER_TEMP/safari-ui" press Extensions; then
+            sleep 2
+            "$RUNNER_TEMP/safari-ui" dump >"$evidence/extensions.txt"
+          fi
+          if test -f "$evidence/extensions.txt"; then
+            awk '/^  AXWindow Extensions / { settings=1; next } /^  AX/ { settings=0 } settings { print }' "$evidence/extensions.txt" >"$evidence/extension-settings-window.txt"
+          fi
+          if test -s "$evidence/extension-settings-window.txt" &&
+             grep -qi 'GitHub Essentials' "$evidence/extension-settings-window.txt" &&
+             ! grep -q 'No Extensions Box' "$evidence/extension-settings-window.txt"; then
+            echo container-listed-by-desktop-safari >"$evidence/outcome.txt"
+            "$RUNNER_TEMP/safari-ui" press 'GitHub Essentials' || true
+            sleep 2
+            "$RUNNER_TEMP/safari-ui" dump >"$evidence/after-activation-attempt.txt"
+          else
+            "$RUNNER_TEMP/safari-ui" press Advanced || true
+            sleep 2
+            "$RUNNER_TEMP/safari-ui" dump >"$evidence/advanced.txt"
+            if ! "$RUNNER_TEMP/safari-ui" press Developer; then
+              "$RUNNER_TEMP/safari-ui" press ShowDevelopMenuCheckBox
+              sleep 2
+              "$RUNNER_TEMP/safari-ui" press Developer
+            fi
+            sleep 1
+            "$RUNNER_TEMP/safari-ui" press AddTemporaryExtensionButton
+            sleep 2
+            "$RUNNER_TEMP/safari-ui" dump >"$evidence/temporary-extension.txt"
+            screencapture -x "$evidence/temporary-extension.png" || true
+            if grep -q 'No Extensions Box' "$evidence/extension-settings-window.txt"; then
+              echo 'container-not-listed-and-temporary-extension-requested' >"$evidence/outcome.txt"
+            else
+              echo 'temporary-extension-requested' >"$evidence/outcome.txt"
+            fi
+          fi
+          cat "$evidence/outcome.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: safari-settings-proof
+          path: ${{ runner.temp }}/safari-settings-proof
