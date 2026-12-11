@@ -1929,6 +1929,17 @@
         reportProgress(message);
         return false;
       }
+      if (message?.type === "ghe-repository-search") {
+        void api4.storage.local.set({ gheTestBackground: {
+          idMatches: sender.id === api4.runtime.id,
+          frameId: sender.frameId,
+          tab: Boolean(sender.tab),
+          origin: sender.origin,
+          url: sender.url,
+          canParse: typeof URL.canParse
+        } }).catch(() => {
+        });
+      }
       if (message?.type !== "ghe-repository-search" || sender.id !== api4.runtime.id || sender.frameId !== 0 || !sender.tab || (sender.origin ?? URL.parse(sender.url)?.origin) !== "https://github.com" || typeof message.href !== "string" || !URL.canParse(message.href)) return false;
       const query = repositoryQuery(message.href);
       if (!query) return false;

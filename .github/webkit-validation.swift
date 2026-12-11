@@ -32,7 +32,7 @@ final class Harness: NSObject, WKWebExtensionControllerDelegate, WKWebExtensionW
             try await Task.sleep(nanoseconds: 500_000_000)
         }
         let inner = try? await js("""
-        JSON.stringify({url:location.href,title:document.title,button:document.querySelector('#ghe-cross-language-toggle')?.outerHTML,
+        JSON.stringify({error:document.documentElement.dataset.gheSearchError, background:document.documentElement.dataset.gheBackground,url:location.href,title:document.title,button:document.querySelector('#ghe-cross-language-toggle')?.outerHTML,
           status:document.querySelector('.ghe-search-status')?.textContent,native:document.querySelector('[data-testid="results-list"]')?.childElementCount,
           app:[...document.querySelectorAll('react-app')].map(a=>[a.getAttribute('app-name'), a.getAttribute('initial-path')]),
           requests:performance.getEntriesByType('resource').filter(r=>r.name.includes('/search?')).map(r=>[r.name,r.responseStatus,r.duration]),
