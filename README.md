@@ -12,7 +12,7 @@
 
 GitHub Essentials is a lightweight browser extension for searching repositories across languages, downloading releases, files, or folders, and navigating the GitHub web app.
 
-**Active Development** · **Current development version 0.12.0** · **Last updated 2026-12-11**
+**Active Development** · **Current development version 0.12.1** · **Last updated 2026-12-11**
 
 The extension offers two ways to download from public repositories.
 
@@ -24,6 +24,7 @@ The extension offers two ways to download from public repositories.
 1. Click **Code → Download ZIP**, then extract the archive.
 2. In Chrome, Edge, Brave, or Opera, open the extensions page and enable developer mode. Click **Load unpacked** and select the `src` folder.
 3. In Firefox, use Node.js to run `node scripts/prepare-browser.mjs firefox` from the extracted folder. Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and select `dist/firefox/manifest.json`. Firefox clears temporary add-ons when it exits.
+4. On macOS, run `node scripts/prepare-browser.mjs safari` to generate the Safari extension for packaging with Xcode. Installation and use in the Safari desktop app remain unverified.
 
 Refresh any open GitHub pages after installing or updating. This also clears any text translated by the 0.11.0 preview.
 
@@ -57,9 +58,9 @@ In a standalone Chrome or Edge app window, **Go back** and **Go forward** sit be
 
 ### Recent updates
 
+- **0.12.1 · 2026-12-11** Start queued cross-language search requests sooner when a request slot opens.
 - **0.12.0 · 2026-12-11** Speed up cross-language repository results, fix Firefox manifest warnings, and retire the page translation preview.
 - **0.11.0 · 2026-12-11** Translate mixed-language paragraphs and restore original text. Improve search language detection and recover matches when translated phrases return no results.
-- **0.10.3 · 2026-12-08** Fix intermittent background script loading errors when reloading the extension.
 
 [View commit history](../../commits/main/)
 
@@ -93,7 +94,7 @@ Project code is licensed under MIT. Bundled translation engines, downloaded mode
 
 GitHub 必装工具是一款轻量浏览器扩展，用于跨语言搜索仓库、下载发布文件及指定文件或文件夹，并在 GitHub 网页应用中前进或返回。
 
-**持续开发** · **当前开发版 0.12.0** · **最新更新 2026-12-11**
+**持续开发** · **当前开发版 0.12.1** · **最新更新 2026-12-11**
 
 扩展为公开仓库提供两种下载方式。
 
@@ -105,6 +106,7 @@ GitHub 必装工具是一款轻量浏览器扩展，用于跨语言搜索仓库�
 1. 打开仓库的代码菜单，选择下载 ZIP 并解压。
 2. 在 Chrome、Edge、Brave 或 Opera 中打开扩展管理页，开启开发者模式，点击「加载解压缩的扩展」，选择 `src` 文件夹。
 3. 在 Firefox 中，先用 Node.js 从解压目录运行 `node scripts/prepare-browser.mjs firefox`。打开 `about:debugging#/runtime/this-firefox`，点击「临时载入附加组件」，选择 `dist/firefox/manifest.json`。退出 Firefox 后，临时扩展需要重新加载。
+4. 在 macOS 上运行 `node scripts/prepare-browser.mjs safari`，生成供 Xcode 打包的 Safari 扩展。Safari 桌面应用内的安装和使用仍未验证。
 
 安装或升级后刷新已打开的 GitHub 页面，即可清除 0.11.0 预览版留下的译文。
 
@@ -138,9 +140,9 @@ GitHub 必装工具是一款轻量浏览器扩展，用于跨语言搜索仓库�
 
 ### 最近更新
 
+- **0.12.1 · 2026-12-11** 跨语言搜索中有请求先返回时，立即处理排队的查询，减少等待。
 - **0.12.0 · 2026-12-11** 加快跨语言仓库搜索，修复 Firefox 扩展清单警告，并撤下全站翻译预览。
 - **0.11.0 · 2026-12-11** 改进混合语言段落翻译和原文恢复。改善搜索语种识别，在翻译短语无结果时补回相关仓库。
-- **0.10.3 · 2026-12-08** 修复重新加载扩展时偶发的后台脚本加载错误。
 
 [查看提交历史](../../commits/main/)
 

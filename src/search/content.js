@@ -280,30 +280,40 @@
     }
     while (merge.items.length < end || merge.items.length === end && !hasUnreadMatch()) {
       const missing = merge.streams.filter((stream) => !stream.rows.length && stream.page);
-      for (let offset = 0; offset < missing.length; offset += parallel) {
-        signal.throwIfAborted();
-        const batch = missing.slice(offset, offset + parallel);
-        const results = await Promise.all(batch.map(read));
-        signal.throwIfAborted();
-        for (const [index, stream] of batch.entries()) {
-          const result = results[index];
-          if (!result) {
-            merge.incomplete = true;
-            stream.page = 0;
-            continue;
+      const results = new Array(missing.length);
+      let next = 0;
+      let failed = false;
+      async function readAvailable() {
+        while (!failed && next < missing.length) {
+          const index = next++;
+          try {
+            signal.throwIfAborted();
+            results[index] = await read(missing[index]);
+          } catch (error) {
+            failed = true;
+            throw error;
           }
-          if (stream.page === 1) {
-            stream.total = result.total;
-            if (result.languageGroup) merge.languageGroups.push(result.languageGroup);
-          }
-          stream.limited ||= result.total > result.pages * pageSize;
-          merge.listClass ||= result.listClass;
-          merge.pagination ||= result.pagination;
-          stream.rows = result.rows;
-          stream.page = stream.page < result.pages && result.rows.length ? stream.page + 1 : 0;
         }
       }
+      if (missing.length) await Promise.all(Array.from({ length: Math.min(parallel, missing.length) }, readAvailable));
       signal.throwIfAborted();
+      for (const [index, stream] of missing.entries()) {
+        const result = results[index];
+        if (!result) {
+          merge.incomplete = true;
+          stream.page = 0;
+          continue;
+        }
+        if (stream.page === 1) {
+          stream.total = result.total;
+          if (result.languageGroup) merge.languageGroups.push(result.languageGroup);
+        }
+        stream.limited ||= result.total > result.pages * pageSize;
+        merge.listClass ||= result.listClass;
+        merge.pagination ||= result.pagination;
+        stream.rows = result.rows;
+        stream.page = stream.page < result.pages && result.rows.length ? stream.page + 1 : 0;
+      }
       let best;
       for (const stream of merge.streams) {
         if (stream.rows.length && (!best || compare(stream.rows[0], best.rows[0]) < 0)) best = stream;

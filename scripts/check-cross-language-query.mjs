@@ -435,6 +435,18 @@ assert.deepEqual(last.rows.map(row => Number(row.id)), [22]);
 assert.equal(last.total, 21);
 assert.equal(last.approximate, false);
 
+const pending = new Map();
+const scheduled = mergedPage(createMerge(["original", "first", "second"], "original"), 1,
+  repositoryOrder(order), query => new Promise(resolve => pending.set(query, resolve)), signal, 2);
+const deliver = (query, values) => pending.get(query)({ rows: values.map(objectFor), pages: 1, total: values.length });
+assert.deepEqual([...pending.keys()], ["original", "first"]);
+deliver("first", [2, 3]);
+await new Promise(resolve => setImmediate(resolve));
+assert.deepEqual([...pending.keys()], ["original", "first", "second"]);
+deliver("second", [3, 5]);
+deliver("original", [1, 4]);
+assert.deepEqual((await scheduled).rows.map(row => Number(row.id)), [1, 2, 3, 4, 5]);
+
 loads.length = 0;
 const noMatches = await mergedPage(createMerge(["original", "empty"], "original"), 1,
   repositoryOrder(order), async (query, page) => {
