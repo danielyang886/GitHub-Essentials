@@ -87,7 +87,7 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' /Applications/Safari.app/Contents/Info.plist
           node scripts/prepare-browser.mjs safari
           mkdir -p "$RUNNER_TEMP/webkit-evidence"
-          xcrun swiftc .github/webkit-validation.swift -o "$RUNNER_TEMP/webkit-validation" 2>&1 | tee "$RUNNER_TEMP/webkit-evidence/compile.log"
+          xcrun swiftc -target "$(uname -m)-apple-macos15.4" .github/webkit-validation.swift -o "$RUNNER_TEMP/webkit-validation" 2>&1 | tee "$RUNNER_TEMP/webkit-evidence/compile.log"
           "$RUNNER_TEMP/webkit-validation" "$PWD/dist/safari" 2>&1 | tee "$RUNNER_TEMP/webkit-evidence/webkit.log"
       - uses: actions/upload-artifact@v4
         if: always()
