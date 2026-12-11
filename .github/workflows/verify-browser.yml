@@ -11,7 +11,6 @@ permissions:
 
 jobs:
   chrome:
-    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -44,7 +43,6 @@ jobs:
           path: ${{ runner.temp }}/chrome-evidence.json
 
   firefox:
-    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -97,6 +95,18 @@ jobs:
           fi
           xcrun "$tool" "$PWD/dist/safari" --app-name "GitHub Essentials" --bundle-identifier dev.github-essentials.test --macos-only --no-open --no-prompt --copy-resources --project-location "$RUNNER_TEMP/safari-project" 2>&1 | tee "$RUNNER_TEMP/webkit-evidence/safari-package.log"
           if grep -qi "^Warning:" "$RUNNER_TEMP/webkit-evidence/safari-package.log"; then exit 1; fi
+          project="$(find "$RUNNER_TEMP/safari-project" -name '*.xcodeproj' -type d -print -quit)"
+          test -n "$project"
+          xcodebuild -project "$project" -list -json >"$RUNNER_TEMP/webkit-evidence/schemes.json"
+          scheme="$(jq -er '.project.schemes[0]' "$RUNNER_TEMP/webkit-evidence/schemes.json")"
+          xcodebuild -project "$project" -scheme "$scheme" -configuration Debug -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/safari-build" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= build >"$RUNNER_TEMP/webkit-evidence/build.log" 2>&1 || { tail -n 65 "$RUNNER_TEMP/webkit-evidence/build.log"; exit 1; }
+          app="$(find "$RUNNER_TEMP/safari-build/Build/Products/Debug" -maxdepth 1 -name '*.app' -type d -print -quit)"
+          test -n "$app"
+          codesign --verify --deep --strict "$app"
+          extension="$(find "$app/Contents/PlugIns" -name '*.appex' -type d -print -quit)"
+          test -n "$extension"
+          cmp "$PWD/dist/safari/manifest.json" "$extension/Contents/Resources/manifest.json"
+          echo "Local build, signature verification and embedded manifest check passed."
           xcrun swiftc -target "$(uname -m)-apple-macos15.4" .github/webkit-validation.swift -o "$RUNNER_TEMP/webkit-validation" 2>&1 | tee "$RUNNER_TEMP/webkit-evidence/compile.log"
           "$RUNNER_TEMP/webkit-validation" "$PWD/dist/safari" 2>&1 | tee "$RUNNER_TEMP/webkit-evidence/webkit.log"
       - uses: actions/upload-artifact@v4
