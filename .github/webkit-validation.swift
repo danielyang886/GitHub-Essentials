@@ -69,7 +69,7 @@ final class Harness: NSObject, WKWebExtensionControllerDelegate, WKWebExtensionW
         }
         let inner = try? await js("""
         JSON.stringify({error:document.documentElement.dataset.gheSearchError, background:document.documentElement.dataset.gheBackground,url:location.href,title:document.title,button:document.querySelector('#ghe-cross-language-toggle')?.outerHTML,
-          status:document.querySelector('.ghe-search-status')?.textContent,native:document.querySelector('[data-testid="results-list"]')?.childElementCount,
+          status:document.querySelector('.ghe-search-status')?.textContent,native:document.querySelector('[data-testid="results-list"]')?.childElementCount,quick:document.querySelector('#ghe-quick-download')?.outerHTML,panel:document.querySelector('#ghe-download-panel')?.innerText,platform:navigator.platform,navigation:typeof window.navigation,
           app:[...document.querySelectorAll('react-app')].map(a=>[a.getAttribute('app-name'), a.getAttribute('initial-path')]),
           requests:performance.getEntriesByType('resource').filter(r=>r.name.includes('/search?')).map(r=>[r.name,r.responseStatus,r.duration]),
           body: document.body.innerText.slice(0,700)})
@@ -203,10 +203,12 @@ final class Harness: NSObject, WKWebExtensionControllerDelegate, WKWebExtensionW
 
         resetDownload()
         view.load(URLRequest(url: URL(string: "https://github.com/peco/peco/releases/latest")!))
-        _ = try await waitFor("!!document.querySelector('#ghe-quick-download')")
+        _ = try await waitFor("location.pathname.startsWith('/peco/peco/releases/') && !!document.querySelector('#ghe-quick-download')")
         _ = try await js("document.querySelector('#ghe-quick-download').click()")
         let macArchive = "Array.from(document.querySelectorAll('#ghe-download-panel a[download]')).find(a=>/peco.*(darwin|macos).*(zip|tar\\.gz)$/i.test(a.download))"
-        _ = try await waitFor("!!(\(macArchive))", seconds: 35)
+        _ = try await waitFor("!!document.querySelector('#ghe-download-panel')", seconds: 35)
+        _ = try await js("document.querySelector('#ghe-download-panel details')?.setAttribute('open','')")
+        _ = try await waitFor("!!(\(macArchive))")
         let asset = try await js("(\(macArchive)).download") as? String
         _ = try await js("(\(macArchive)).click()")
         let (assetName, assetURL) = try await waitForDownload()
