@@ -1929,6 +1929,18 @@
         reportProgress(message);
         return false;
       }
+      if (message?.type === "ghe-test-background") {
+        reply({
+          idMatches: sender.id === api4.runtime.id,
+          frameId: sender.frameId,
+          tab: Boolean(sender.tab),
+          origin: sender.origin,
+          url: sender.url,
+          href: globalThis.location.href,
+          canParse: typeof URL.canParse
+        });
+        return false;
+      }
       if (message?.type === "ghe-repository-search") {
         void api4.storage.local.set({ gheTestBackground: {
           idMatches: sender.id === api4.runtime.id,

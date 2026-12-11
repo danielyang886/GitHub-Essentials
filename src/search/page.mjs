@@ -294,7 +294,8 @@ function sync() {
   void supplement(state, query).then(settled, async error => {
     document.documentElement.dataset.gheSearchError = String(error);
     const info = await api.storage.local.get("gheTestBackground").catch(() => undefined);
-    document.documentElement.dataset.gheBackground = JSON.stringify(info);
+    const probe = await api.runtime.sendMessage({type:"ghe-test-background"}).catch(error => String(error));
+    document.documentElement.dataset.gheBackground = JSON.stringify({info,probe});
     settled("Cross-language results are temporarily unavailable.");
   });
 }

@@ -77,6 +77,12 @@ import { cancelTranslation, translateQueryLocally, translationDocument } from ".
       reportProgress(message);
       return false;
     }
+    if (message?.type === "ghe-test-background") {
+      reply({ idMatches: sender.id === api.runtime.id, frameId: sender.frameId,
+        tab: Boolean(sender.tab), origin: sender.origin, url: sender.url, href: globalThis.location.href,
+        canParse: typeof URL.canParse });
+      return false;
+    }
     if (message?.type === "ghe-repository-search") {
       void api.storage.local.set({gheTestBackground: {
         idMatches: sender.id === api.runtime.id, frameId: sender.frameId, tab: Boolean(sender.tab),
