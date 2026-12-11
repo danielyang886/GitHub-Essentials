@@ -25,7 +25,9 @@ final class Harness: NSObject, WKWebExtensionControllerDelegate, WKWebExtensionW
     func url(for context: WKWebExtensionContext) -> URL? { view.url }
 
     func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-        action.shouldPerformDownload ? .download : .allow
+        // Follow ordinary HTTPS navigation through GitHub's redirect. The attachment response
+        // becomes a download below. Blob downloads have no network response.
+        action.shouldPerformDownload && action.request.url?.scheme == "blob" ? .download : .allow
     }
 
     func webView(_ view: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
@@ -53,6 +55,9 @@ final class Harness: NSObject, WKWebExtensionControllerDelegate, WKWebExtensionW
     }
 
     func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) {
+        let network = error as NSError
+        let url = (network.userInfo[NSURLErrorFailingURLErrorKey] as? URL)
+        print("Download error:", network.domain, network.code, url?.host ?? "", url?.path ?? "")
         downloadError = error
     }
 
@@ -201,6 +206,14 @@ final class Harness: NSObject, WKWebExtensionControllerDelegate, WKWebExtensionW
         try verify(zipReport.contains("complex/") && zipReport.contains("No errors detected"), "Folder ZIP contents were missing or invalid")
         print("Downloaded and integrity-checked the real GitHub folder ZIP")
 
+        var historyFailure: (any Error)?
+        do {
+            try await checkStandaloneHistory(from: source)
+        } catch {
+            historyFailure = error
+            print("Standalone history validation failed:", error.localizedDescription)
+        }
+
         resetDownload()
         view.load(URLRequest(url: URL(string: "https://github.com/peco/peco/releases/latest")!))
         _ = try await waitFor("location.pathname.startsWith('/peco/peco/releases/') && !!document.querySelector('#ghe-quick-download')")
@@ -211,6 +224,7 @@ final class Harness: NSObject, WKWebExtensionControllerDelegate, WKWebExtensionW
         _ = try await waitFor("!!(\(macArchive))")
         let asset = try await js("(\(macArchive)).download") as? String
         _ = try await js("(\(macArchive)).click()")
+        print("Selected Quick Download asset:", asset ?? "none")
         let (assetName, assetURL) = try await waitForDownload()
         try verify(assetName == asset, "Unexpected macOS release file")
         let releaseContents = try archiveList("/usr/bin/tar", ["-tf", assetURL.path])
@@ -219,7 +233,7 @@ final class Harness: NSObject, WKWebExtensionControllerDelegate, WKWebExtensionW
         print("Selected macOS release in Quick Download and verified the real archive:", assetName)
         resetDownload()
 
-        try await checkStandaloneHistory(from: source)
+        if let historyFailure { throw historyFailure }
     }
 }
 let app = NSApplication.shared
