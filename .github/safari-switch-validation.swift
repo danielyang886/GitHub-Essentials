@@ -26,12 +26,26 @@ func inspect(_ item: AXUIElement, depth: Int, match: String?, action: String) ->
         let state = value as? NSNumber
         print(String(repeating: " ", count: depth), role, labels.joined(separator: " | "), state?.stringValue ?? (role == "AXStaticText" ? (value as? String ?? "").prefix(350).description : ""))
     }
-    if depth < 10, let children = attribute(item, "AXChildren") as? [AXUIElement] {
+    if depth < 15, let children = attribute(item, "AXChildren") as? [AXUIElement] {
         for child in children {
             if inspect(child, depth: depth + 1, match: match, action: action) { return true }
         }
     }
     return false
+}
+
+func locate(_ item: AXUIElement, _ depth: Int, _ predicate: (AXUIElement) -> Bool) -> AXUIElement? {
+    if predicate(item) { return item }
+    if depth > 0, let children = attribute(item, "AXChildren") as? [AXUIElement] {
+        for child in children {
+            if let result = locate(child, depth - 1, predicate) { return result }
+        }
+    }
+    return nil
+}
+
+func label(_ item: AXUIElement) -> String {
+    ["AXTitle", "AXDescription", "AXIdentifier", "AXValue"].compactMap { attribute(item, $0) as? String }.joined(separator: " ")
 }
 
 func key(_ code: CGKeyCode, flags: CGEventFlags) {
@@ -69,7 +83,31 @@ guard let safari = NSRunningApplication.runningApplications(withBundleIdentifier
     exit(5)
 }
 let item = AXUIElementCreateApplication(safari.processIdentifier)
-if action == "settings" {
+if action == "enable-user-switch" {
+    guard var node = locate(item, 18, { label($0).localizedCaseInsensitiveContains("Fast User Switching") }) else {
+        print("Fast User Switching section was not exposed")
+        exit(8)
+    }
+    for _ in 0..<4 {
+        if let control = locate(node, 5, { element in
+            (attribute(element, "AXRole") as? String) == "AXPopUpButton" &&
+            (label(element).localizedCaseInsensitiveContains("Show in Menu Bar") ||
+             label(element).localizedCaseInsensitiveContains("Don't Show"))
+        }) {
+            let status = AXUIElementPerformAction(control, kAXPressAction as CFString)
+            print("Opened preference dropdown", status.rawValue, label(control))
+            Thread.sleep(forTimeInterval: 1)
+            if inspect(item, depth: 0, match: "Icon", action: "press") { exit(0) }
+            inspect(item, depth: 0, match: nil, action: "dump")
+            exit(10)
+        }
+        var parent: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(node, "AXParent" as CFString, &parent) == .success, let parent else { break }
+        node = parent as! AXUIElement
+    }
+    print("Fast User Switching dropdown was not available")
+    exit(9)
+} else if action == "settings" {
     safari.activate()
     key(43, flags: .maskCommand)
 } else if action == "close" {
@@ -86,6 +124,7 @@ if action == "settings" {
     let match = command.dropFirst().first
     if !inspect(item, depth: 0, match: match, action: action), match != nil { exit(1) }
 }
+
 
 
 

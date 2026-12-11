@@ -25,10 +25,12 @@ jobs:
           sudo -n sysadminctl -addUser ghetest -fullName "GHE Safari Test" -password "$local_password" -admin
           sudo -n dscl . -authonly ghetest "$local_password"
           target_uid=$(id -u ghetest)
-          defaults write com.apple.controlcenter "NSStatusItem Visible UserSwitcher" -bool true
-          defaults -currentHost write com.apple.controlcenter UserSwitcher -int 2
-          killall ControlCenter || true
-          sleep 4
+          open 'x-apple.systempreferences:com.apple.ControlCenter-Settings.extension'
+          sleep 5
+          GHE_AX_APP=com.apple.systempreferences "$shared/safari-ui" dump >"$proof/control-settings.txt"
+          grep -i -C 6 'fast user' "$proof/control-settings.txt" || true
+          GHE_AX_APP=com.apple.systempreferences "$shared/safari-ui" enable-user-switch
+          sleep 2
           GHE_AX_APP=com.apple.controlcenter "$shared/safari-ui" dump >"$proof/control-center.txt"
           cat "$proof/control-center.txt"
           if ! GHE_AX_APP=com.apple.controlcenter "$shared/safari-ui" press UserSwitcher; then
@@ -87,4 +89,5 @@ jobs:
         with:
           name: safari-gui-account-proof
           path: ${{ runner.temp }}/safari-proof
+
 

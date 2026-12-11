@@ -94,10 +94,10 @@
       resetNode(state, node);
       return;
     }
+    if (state.pending.has(node) || state.seen.get(node) === node.data) return;
     if (!/\p{L}/u.test(node.data)) return;
     if (!parent.getClientRects().length && getComputedStyle(parent).display !== "contents") return;
     if (getComputedStyle(parent).visibility !== "visible") return;
-    if (state.seen.get(node) === node.data) return;
     state.failed.delete(node);
     const previous = state.originals.get(node);
     if (previous && previous.translation !== node.data) state.originals.delete(node);
@@ -281,6 +281,8 @@
     state.observer.disconnect();
     state.observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true,
       attributeFilter: ["hidden", "open", "aria-hidden", "class", "translate", "lang"] });
+    const primary = document.querySelector("main article.markdown-body") || document.querySelector("main");
+    if (primary) scan(state, primary);
     scan(state, document.body);
     void flush(state);
   }

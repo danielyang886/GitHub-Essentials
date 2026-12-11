@@ -83,6 +83,6 @@ async function loadFile(cache, [file, gzipSize, size, hash], signal) {
 export async function modelFiles(source, target, signal) {
   const files = packs[source + "-" + target];
   if (!files) throw new Error("Unsupported translation direction.");
-  const cache = await caches.open(cacheName).catch(() => undefined);
+  const cache = await globalThis.caches?.open(cacheName).catch(() => undefined);
   return Promise.all(files.map(file => loadFile(cache, file, signal)));
 }
