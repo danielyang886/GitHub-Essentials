@@ -87,6 +87,12 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' /Applications/Safari.app/Contents/Info.plist
           node scripts/prepare-browser.mjs safari
           mkdir -p "$RUNNER_TEMP/webkit-evidence"
+          if xcrun --find safari-web-extension-packager >/dev/null 2>&1; then
+            tool=safari-web-extension-packager
+          else
+            tool=safari-web-extension-converter
+          fi
+          xcrun "$tool" "$PWD/dist/safari" --app-name "GitHub Essentials" --bundle-identifier dev.github-essentials.test --macos-only --no-open --no-prompt --copy-resources --project-location "$RUNNER_TEMP/safari-project" 2>&1 | tee "$RUNNER_TEMP/webkit-evidence/safari-package.log"
           xcrun swiftc -target "$(uname -m)-apple-macos15.4" .github/webkit-validation.swift -o "$RUNNER_TEMP/webkit-validation" 2>&1 | tee "$RUNNER_TEMP/webkit-evidence/compile.log"
           "$RUNNER_TEMP/webkit-validation" "$PWD/dist/safari" 2>&1 | tee "$RUNNER_TEMP/webkit-evidence/webkit.log"
       - uses: actions/upload-artifact@v4
