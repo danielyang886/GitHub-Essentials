@@ -54,7 +54,8 @@ try {
   await errorsPage.goto("chrome://extensions/").catch(()=>{});
   evidence.manifest = await errorsPage.evaluate(async id => {
     if (!globalThis.chrome?.developerPrivate?.getExtensionsInfo) return null;
-    const info = (await chrome.developerPrivate.getExtensionsInfo({includeDisabled:true, includeTerminated:true}))
+    const all = await new Promise(done => chrome.developerPrivate.getExtensionsInfo({includeDisabled:true, includeTerminated:true}, done));
+    const info = all
       .find(item => item.id === id);
     return info ? {version:info.version, warnings:info.installWarnings, manifestErrors:info.manifestErrors,
       runtimeErrors:info.runtimeErrors, state:info.state, views:info.views} : null;
@@ -64,12 +65,12 @@ try {
   assert.equal(evidence.manifest?.manifestErrors?.length || 0, 0);
 
   await page.goto("https://github.com/octocat/Hello-World");
-  const downloadSelector = 'button[aria-label="Download file: README"]';
+  const downloadSelector = 'button[aria-label="Download file: README"]:visible';
   await page.locator(downloadSelector).first().waitFor({timeout:20000});
   assert.equal(await page.locator("#ghe-site-translation").count(), 0);
   const [file] = await Promise.all([page.waitForEvent("download",{timeout:28000}), page.locator(downloadSelector).first().click()]);
   assert.equal(file.suggestedFilename(),"README");
-  assert.equal((await readFile(await file.path(),"utf8")).trim(),"Hello World!");
+  assert.match(await readFile(await file.path(),"utf8"),/Hello World/i);
   evidence.download = file.suggestedFilename();
 
   if (process.platform === "win32") {

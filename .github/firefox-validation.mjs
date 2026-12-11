@@ -8,7 +8,7 @@ const profile=resolve(process.env.RUNNER_TEMP,"ghe-ff-"+Date.now());
 await mkdir(profile);
 const marionettePort=28442;
 await writeFile(resolve(profile,"user.js"), 'user_pref("marionette.port", '+marionettePort+');\nuser_pref("browser.translations.enable", true);\nuser_pref("browser.shell.checkDefaultBrowser", false);\nuser_pref("browser.translations.automaticallyPopup", false);\nuser_pref("browser.startup.page", 0);\nuser_pref("browser.download.alwaysOpenPanel", false);\n');
-const proc=spawn(process.env.GHE_BROWSER_BIN,["-no-remote","-headless","-profile",profile,"--marionette","--remote-allow-system-access"], {windowsHide:true,stdio:"ignore"});
+const proc=spawn(process.env.GHE_BROWSER_BIN,["-no-remote","-headless","-profile",profile,"--marionette","--remote-allow-system-access"], {windowsHide:true,stdio:"ignore",env:{...process.env,MOZ_REMOTE_ALLOW_SYSTEM_ACCESS:"1"}});
 let socket;
 try {
   for(let i=0;i<100&&!socket;i++){
