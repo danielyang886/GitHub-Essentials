@@ -27,7 +27,7 @@ The extension offers two ways to download from public repositories.
 
 Refresh any open GitHub pages after installing or updating. This also clears any text translated by the 0.11.0 preview.
 
-This development build was tested on Chrome, Edge, Brave, Opera, and Firefox on Windows 11 x64, Chrome on Intel and Apple silicon Macs running macOS 15, Firefox on macOS 15 Intel, and Chrome and Firefox on Ubuntu 24.04 x64. A browser store release is pending.
+This development build was tested on Chrome, Edge, Brave, Opera, and Firefox on Windows 11 x64. Chrome and Firefox were also tested on macOS 15 (Intel and Apple silicon) and Ubuntu 24.04 x64. A browser store release is pending.
 
 After editing the background or search content script sources, run `npm ci` and `npm run build:background` from the repository root to update the bundled scripts.
 
@@ -108,7 +108,7 @@ GitHub 必装工具是一款轻量浏览器扩展，用于跨语言搜索仓库�
 
 安装或升级后刷新已打开的 GitHub 页面，即可清除 0.11.0 预览版留下的译文。
 
-本开发版已在 Windows 11 x64 的 Chrome、Edge、Brave、Opera 和 Firefox，macOS 15 Intel 和 Apple 芯片上的 Chrome，macOS 15 Intel 上的 Firefox，以及 Ubuntu 24.04 x64 的 Chrome 和 Firefox 实测。正式商店版待发布。
+本开发版已在 Windows 11 x64 的 Chrome、Edge、Brave、Opera 和 Firefox，macOS 15（Intel 和 Apple 芯片）的 Chrome 和 Firefox，以及 Ubuntu 24.04 x64 的 Chrome 和 Firefox 实测。正式商店版待发布。
 
 修改后台或搜索内容脚本源码后，在仓库根目录运行 `npm ci` 和 `npm run build:background`，更新随扩展交付的脚本。
 
