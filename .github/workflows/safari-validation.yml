@@ -26,13 +26,16 @@ jobs:
           export PATH="$RUNNER_TEMP:$PATH"
           local_password="Ghe$(openssl rand -hex 14)"
           echo "::add-mask::$local_password"
-          if dscl . -authonly "$(id -un)" ""; then
-            local_password=""
-          else
-            sudo -n sysadminctl -resetPasswordFor "$(id -un)" -newPassword "$local_password"
-            dscl . -authonly "$(id -un)" "$local_password"
-          fi
-          open -a Safari 'https://github.com/js-primer/js-primer'
+          sudo -n sysadminctl -addUser ghetest -fullName "GitHub Essentials Safari Test" -password "$local_password" -admin
+          sudo -n dscl . -authonly ghetest "$local_password"
+          shared=$(mktemp -d /Users/Shared/ghe-safari.XXXXXXXX)
+          chmod 755 "$shared"
+          ditto "$PWD/src" "$shared/src"
+          sudo -n launchctl asuser "$(id -u)" sudo -n -H -u ghetest '/Applications/Safari.app/Contents/MacOS/Safari' >"$RUNNER_TEMP/safari-evidence/safari-launch.txt" 2>&1 &
+          safari_pid=$!
+          sleep 3
+          ps -o user,pid,comm -p "$safari_pid" || true
+          pgrep -lf '/Safari.app/Contents/MacOS/Safari' || true
           sleep 6
           safari-ui settings
           sleep 3
@@ -48,7 +51,7 @@ jobs:
           unset local_password
           sleep 3
           safari-ui dump > "$RUNNER_TEMP/safari-evidence/file-picker.txt"
-          safari-ui folder "$PWD/src"
+          safari-ui folder "$shared/src"
           sleep 5
           safari-ui dump > "$RUNNER_TEMP/safari-evidence/installed-settings.txt"
           grep -i 'GitHub Essentials' "$RUNNER_TEMP/safari-evidence/installed-settings.txt"
@@ -98,4 +101,5 @@ jobs:
         with:
           name: chrome-evidence-${{ matrix.runner }}
           path: ${{ runner.temp }}/chrome-evidence.json
+
 

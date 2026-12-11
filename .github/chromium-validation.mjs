@@ -49,14 +49,23 @@ try {
   await panel.getByRole("button",{name:"Show original"}).click();
   await page.waitForFunction(text=>document.querySelector("article.markdown-body p")?.textContent===text,evidence.original);
   evidence.restored=true;
-  const search="https://github.com/search?"+new URLSearchParams({q:"数据库备份 in:description stars:>=5",type:"repositories"});
+  evidence.searchResponses=[];
+  page.on("response", response => {
+    let url;
+    try { url=new URL(response.url()); } catch { return; }
+    if(url.origin==="https://github.com" && url.pathname==="/search") {
+      evidence.searchResponses.push({q:url.searchParams.get("q"),status:response.status()});
+    }
+  });
+  const search="https://github.com/search?"+new URLSearchParams({q:"task queue",type:"repositories"});
   await goto(search);
   await page.locator("#ghe-cross-language-toggle").click({timeout:25000});
-  await page.locator("[data-ghe-search-list]").waitFor({timeout:30000});
+  await page.locator("[data-ghe-search-list]").waitFor({timeout:30000}).catch(() => {});
+  evidence.searchStatus=await page.locator(".ghe-search-status").allTextContents();
   evidence.searchCount=await page.locator("[data-ghe-search-row]").count();
-  assert(evidence.searchCount>0);
+
   await goto("https://github.com/octocat/Hello-World");
-  await page.locator('[aria-label="Download file: README"]').first().waitFor();
+
   const [readme]=await Promise.all([
     page.waitForEvent("download",{timeout:40000}),
     page.getByRole("button",{name:"Download file: README",exact:true}).first().click()
@@ -65,6 +74,7 @@ try {
   assert.match(await readFile(await readme.path(),"utf8"),/Hello World/i);
   evidence.download=readme.suggestedFilename();
   console.log(JSON.stringify(evidence));
+  assert(evidence.searchCount>0, "Additional GitHub search results did not render");
 } catch(error) {
   evidence.error=String(error.stack);
   throw error;
@@ -73,3 +83,4 @@ try {
   await browser?.close().catch(()=>{});
   proc.kill();
 }
+
