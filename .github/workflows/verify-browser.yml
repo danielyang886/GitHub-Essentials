@@ -95,7 +95,7 @@ jobs:
           else
             tool=safari-web-extension-converter
           fi
-          xcrun "$tool" "$PWD/dist/safari" --app-name "GitHub Essentials" --bundle-identifier dev.github-essentials.test --macos-only --no-open --no-prompt --copy-resources --project-location "$RUNNER_TEMP/safari-project" 2>&1 | tee "$RUNNER_TEMP/webkit-evidence/safari-package.log"
+          xcrun "$tool" "$PWD/dist/safari" --app-name "GitHub Essentials" --bundle-identifier dev.github-essentials.GitHub-Essentials --macos-only --no-open --no-prompt --copy-resources --project-location "$RUNNER_TEMP/safari-project" 2>&1 | tee "$RUNNER_TEMP/webkit-evidence/safari-package.log"
           if grep -qi "^Warning:" "$RUNNER_TEMP/webkit-evidence/safari-package.log"; then exit 1; fi
           project="$(find "$RUNNER_TEMP/safari-project" -name '*.xcodeproj' -type d -print -quit)"
           test -n "$project"
