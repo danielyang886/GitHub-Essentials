@@ -6,46 +6,70 @@ permissions:
   contents: read
 jobs:
   safari:
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-15-intel, macos-26]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
+    runs-on: macos-15-intel
+    timeout-minutes: 13
     steps:
       - uses: actions/checkout@v4
-      - name: Inspect Safari's actual extension settings
+      - name: Load the development extension and check GitHub in Safari
+        shell: bash
         run: |
-          set -u
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/safari-evidence"
+          diagnostic() {
+            "$RUNNER_TEMP/safari-ui" dump > "$RUNNER_TEMP/safari-evidence/accessibility.txt" 2>&1 || true
+            screencapture -x "$RUNNER_TEMP/safari-evidence/screen.png" || true
+          }
+          trap diagnostic EXIT
           sw_vers
           /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' /Applications/Safari.app/Contents/Info.plist
           swiftc .github/safari-validation.swift -o "$RUNNER_TEMP/safari-ui"
           export PATH="$RUNNER_TEMP:$PATH"
-          defaults write com.apple.Safari IncludeDevelopMenu -bool true
-          open -a Safari 'https://github.com/octocat/Hello-World'
-          sleep 5
+          local_password="Ghe$(openssl rand -hex 14)"
+          echo "::add-mask::$local_password"
+          sudo -n dscl . -passwd "/Users/$(id -un)" "$local_password"
+          open -a Safari 'https://github.com/js-primer/js-primer'
+          sleep 6
           safari-ui settings
           sleep 3
-          safari-ui dump | head -n 100
-          safari-ui press Advanced || true
+          safari-ui press Advanced
           sleep 2
-          safari-ui press 'Show features for web developers' || true
+          safari-ui press ShowDevelopMenuCheckBox
           sleep 2
-          safari-ui press Developer || true
+          safari-ui press Developer
           sleep 2
-          safari-ui dump | head -n 100
-          safari-ui press 'Add Temporary Extension…' || safari-ui press 'Add Temporary Extension...' || true
+          safari-ui press AddTemporaryExtensionButton
           sleep 2
-          safari-ui dump | head -n 120
-          safari-ui folder "$PWD/src" || true
-          sleep 4
-          safari-ui dump | head -n 100
-          mkdir -p "$RUNNER_TEMP/safari-evidence"
-          screencapture -x "$RUNNER_TEMP/safari-evidence/settings.png" || true
+          printf '%s\n' "$local_password" | safari-ui authenticate
+          unset local_password
+          sleep 3
+          safari-ui dump > "$RUNNER_TEMP/safari-evidence/file-picker.txt"
+          safari-ui folder "$PWD/src"
+          sleep 5
+          safari-ui dump > "$RUNNER_TEMP/safari-evidence/installed-settings.txt"
+          grep -i 'GitHub Essentials' "$RUNNER_TEMP/safari-evidence/installed-settings.txt"
+          safari-ui press 'GitHub Essentials' || true
+          sleep 2
+          safari-ui close
+          open -a Safari 'https://github.com/js-primer/js-primer'
+          sleep 6
+          safari-ui dump > "$RUNNER_TEMP/safari-evidence/site-initial.txt"
+          safari-ui press 'Translate page'
+          sleep 3
+          safari-ui dump > "$RUNNER_TEMP/safari-evidence/site-language-panel.txt"
+          safari-ui press Translate
+          for round in $(seq 1 25); do
+            if safari-ui find 'introduction to JavaScript based on'; then break; fi
+            sleep 4
+          done
+          safari-ui find 'introduction to JavaScript based on'
+          safari-ui dump > "$RUNNER_TEMP/safari-evidence/site-translated.txt"
+          safari-ui press 'Show original'
+          sleep 1
+          safari-ui find 'この書籍はECMAScript 2015以降'
+          safari-ui dump > "$RUNNER_TEMP/safari-evidence/site-restored.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: safari-ui-evidence-${{ matrix.runner }}
+          name: safari-github-evidence
           path: ${{ runner.temp }}/safari-evidence
-
 

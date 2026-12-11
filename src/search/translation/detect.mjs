@@ -29,7 +29,9 @@ export function pageSource(text, context, tagged, declared, languages) {
     if (scriptLanguage(context) === "ja" || local.language === "ja" && local.margin >= 0.1) return "ja";
     return "zh-Hans";
   }
-  if (local.reliable && local.margin >= 0.1 && (local.language || !tag)) {
+  const confidentClause = local.language && local.margin >= 0.055 &&
+    text.trim().split(/\s+/u).length >= 4;
+  if (local.reliable && (local.margin >= 0.1 || confidentClause) && (local.language || !tag)) {
     return local.language || (indonesianHints.has(local.raw) ? "id" : undefined);
   }
   if (tag) return tag;
