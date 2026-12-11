@@ -3,6 +3,7 @@ name: Verify GitHub Essentials 0.12 on desktop browsers
 on:
   push:
     branches: [codex/0.12-browser-validation]
+    paths: [src/**, scripts/**, .github/webkit-validation.swift, .github/workflows/verify-browser.yml]
   workflow_dispatch:
 
 permissions:
@@ -10,6 +11,7 @@ permissions:
 
 jobs:
   chrome:
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -42,6 +44,7 @@ jobs:
           path: ${{ runner.temp }}/chrome-evidence.json
 
   firefox:
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:

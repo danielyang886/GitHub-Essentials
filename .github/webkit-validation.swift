@@ -31,7 +31,13 @@ final class Harness: NSObject, WKWebExtensionControllerDelegate, WKWebExtensionW
             }
             try await Task.sleep(nanoseconds: 500_000_000)
         }
-        let inner = try? await js("document.querySelector('#ghe-site-translation output')?.textContent")
+        let inner = try? await js("""
+        JSON.stringify({url:location.href,title:document.title,button:document.querySelector('#ghe-cross-language-toggle')?.outerHTML,
+          status:document.querySelector('.ghe-search-status')?.textContent,native:document.querySelector('[data-testid="results-list"]')?.childElementCount,
+          app:[...document.querySelectorAll('react-app')].map(a=>[a.getAttribute('app-name'), a.getAttribute('initial-path')]),
+          requests:performance.getEntriesByType('resource').filter(r=>r.name.includes('/search?')).map(r=>[r.name,r.responseStatus,r.duration]),
+          body: document.body.innerText.slice(0,700)})
+        """)
         throw NSError(domain: "Browser validation", code: 1, userInfo: [
             NSLocalizedDescriptionKey: "Timed out: " + script + " / status: " + String(describing: inner)
         ])
