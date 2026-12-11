@@ -26,7 +26,12 @@ jobs:
           export PATH="$RUNNER_TEMP:$PATH"
           local_password="Ghe$(openssl rand -hex 14)"
           echo "::add-mask::$local_password"
-          sudo -n dscl . -passwd "/Users/$(id -un)" "$local_password"
+          if dscl . -authonly "$(id -un)" ""; then
+            local_password=""
+          else
+            sudo -n sysadminctl -resetPasswordFor "$(id -un)" -newPassword "$local_password"
+            dscl . -authonly "$(id -un)" "$local_password"
+          fi
           open -a Safari 'https://github.com/js-primer/js-primer'
           sleep 6
           safari-ui settings
@@ -72,4 +77,25 @@ jobs:
         with:
           name: safari-github-evidence
           path: ${{ runner.temp }}/safari-evidence
+  chromium:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run actual Chrome against GitHub
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/browser-tools" --no-audit --no-fund playwright-core@1.61.0
+          sed "s|/__TOOLS__|$RUNNER_TEMP/browser-tools|g" .github/chromium-validation.mjs > "$RUNNER_TEMP/chromium-validation.mjs"
+          node "$RUNNER_TEMP/chromium-validation.mjs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chrome-evidence-${{ matrix.runner }}
+          path: ${{ runner.temp }}/chrome-evidence.json
 
