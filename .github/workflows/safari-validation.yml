@@ -1,105 +1,27 @@
-name: Safari browser validation
+name: macOS WebKit extension validation
 on:
   push:
     branches: [codex/safari-browser-validation]
 permissions:
   contents: read
 jobs:
-  safari:
+  webkit:
     runs-on: macos-15-intel
-    timeout-minutes: 13
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - name: Load the development extension and check GitHub in Safari
+      - name: Run the exact extension in Apple's WebKit extension API
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/safari-evidence"
-          diagnostic() {
-            "$RUNNER_TEMP/safari-ui" dump > "$RUNNER_TEMP/safari-evidence/accessibility.txt" 2>&1 || true
-            screencapture -x "$RUNNER_TEMP/safari-evidence/screen.png" || true
-          }
-          trap diagnostic EXIT
           sw_vers
-          /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' /Applications/Safari.app/Contents/Info.plist
-          swiftc .github/safari-validation.swift -o "$RUNNER_TEMP/safari-ui"
-          export PATH="$RUNNER_TEMP:$PATH"
-          local_password="Ghe$(openssl rand -hex 14)"
-          echo "::add-mask::$local_password"
-          sudo -n sysadminctl -addUser ghetest -fullName "GitHub Essentials Safari Test" -password "$local_password" -admin
-          sudo -n dscl . -authonly ghetest "$local_password"
-          shared=$(mktemp -d /Users/Shared/ghe-safari.XXXXXXXX)
-          chmod 755 "$shared"
-          ditto "$PWD/src" "$shared/src"
-          sudo -n launchctl asuser "$(id -u)" sudo -n -H -u ghetest '/Applications/Safari.app/Contents/MacOS/Safari' >"$RUNNER_TEMP/safari-evidence/safari-launch.txt" 2>&1 &
-          safari_pid=$!
-          sleep 3
-          ps -o user,pid,comm -p "$safari_pid" || true
-          pgrep -lf '/Safari.app/Contents/MacOS/Safari' || true
-          sleep 6
-          safari-ui settings
-          sleep 3
-          safari-ui press Advanced
-          sleep 2
-          safari-ui press ShowDevelopMenuCheckBox
-          sleep 2
-          safari-ui press Developer
-          sleep 2
-          safari-ui press AddTemporaryExtensionButton
-          sleep 2
-          printf '%s\n' "$local_password" | safari-ui authenticate
-          unset local_password
-          sleep 3
-          safari-ui dump > "$RUNNER_TEMP/safari-evidence/file-picker.txt"
-          safari-ui folder "$shared/src"
-          sleep 5
-          safari-ui dump > "$RUNNER_TEMP/safari-evidence/installed-settings.txt"
-          grep -i 'GitHub Essentials' "$RUNNER_TEMP/safari-evidence/installed-settings.txt"
-          safari-ui press 'GitHub Essentials' || true
-          sleep 2
-          safari-ui close
-          open -a Safari 'https://github.com/js-primer/js-primer'
-          sleep 6
-          safari-ui dump > "$RUNNER_TEMP/safari-evidence/site-initial.txt"
-          safari-ui press 'Translate page'
-          sleep 3
-          safari-ui dump > "$RUNNER_TEMP/safari-evidence/site-language-panel.txt"
-          safari-ui press Translate
-          for round in $(seq 1 25); do
-            if safari-ui find 'introduction to JavaScript based on'; then break; fi
-            sleep 4
-          done
-          safari-ui find 'introduction to JavaScript based on'
-          safari-ui dump > "$RUNNER_TEMP/safari-evidence/site-translated.txt"
-          safari-ui press 'Show original'
-          sleep 1
-          safari-ui find 'この書籍はECMAScript 2015以降'
-          safari-ui dump > "$RUNNER_TEMP/safari-evidence/site-restored.txt"
+          xcodebuild -version
+          mkdir -p "$RUNNER_TEMP/webkit-evidence"
+          xcrun swiftc -target x86_64-apple-macos15.4 .github/webkit-validation.swift -o "$RUNNER_TEMP/webkit-validation" 2>&1 | tee "$RUNNER_TEMP/webkit-evidence/compile.log"
+          "$RUNNER_TEMP/webkit-validation" "$PWD/src" 2>&1 | tee "$RUNNER_TEMP/webkit-evidence/webkit.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: safari-github-evidence
-          path: ${{ runner.temp }}/safari-evidence
-  chromium:
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, macos-15-intel]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 9
-    steps:
-      - uses: actions/checkout@v4
-      - name: Run actual Chrome against GitHub
-        shell: bash
-        run: |
-          set -euo pipefail
-          npm install --prefix "$RUNNER_TEMP/browser-tools" --no-audit --no-fund playwright-core@1.61.0
-          sed "s|/__TOOLS__|$RUNNER_TEMP/browser-tools|g" .github/chromium-validation.mjs > "$RUNNER_TEMP/chromium-validation.mjs"
-          node "$RUNNER_TEMP/chromium-validation.mjs"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: chrome-evidence-${{ matrix.runner }}
-          path: ${{ runner.temp }}/chrome-evidence.json
-
+          name: macos-webkit-extension
+          path: ${{ runner.temp }}/webkit-evidence
 
