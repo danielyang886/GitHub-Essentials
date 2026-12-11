@@ -1,0 +1,62 @@
+name: Additional desktop browser regression
+on:
+  push:
+    branches: [codex/safari-browser-validation]
+permissions:
+  contents: read
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, opera]
+    runs-on: windows-2025
+    timeout-minutes: 13
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the actual browser against GitHub
+        shell: pwsh
+        env:
+          TEST_BROWSER: ${{ matrix.browser }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:TEST_BROWSER -eq 'firefox') {
+            $entry=@((Join-Path $env:ProgramFiles 'Mozilla Firefox/firefox.exe'),(Join-Path ${env:ProgramFiles(x86)} 'Mozilla Firefox/firefox.exe')) |
+              Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+            if(!$entry) { throw 'Firefox is not present in the hosted Windows image' }
+            $env:GHE_BROWSER_BIN=$entry
+            node .github/firefox-validation.mjs (Resolve-Path src).Path
+            exit $LASTEXITCODE
+          }
+          $url='https://get.geo.opera.com/pub/opera/desktop/142.0.6098.32/win/Opera_142.0.6098.32_Setup_x64.exe'
+          $exe=Join-Path $env:RUNNER_TEMP 'Opera_142.0.6098.32_Setup_x64.exe'
+          curl.exe --fail --location --connect-timeout 20 --max-time 190 --silent --show-error --output $exe $url
+          if($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sig=Get-AuthenticodeSignature -LiteralPath $exe
+          if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Opera') { throw 'Opera Authenticode check failed' }
+          $dist=Join-Path $env:RUNNER_TEMP 'opera-release'
+          7z x -y "-o$dist" $exe | Select-Object -Last 4
+          $entry=Get-ChildItem $dist -Recurse -Filter 'opera.exe' | Select-Object -First 1
+          if(!$entry) { throw 'Opera was absent from the signed release package' }
+          $env:GHE_BROWSER_BIN=$entry.FullName
+          npm install --prefix (Join-Path $env:RUNNER_TEMP 'browser-tools') --no-audit --no-fund playwright-core@1.61.0
+          if($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node .github/chromium-validation.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: regression-proof-${{ matrix.browser }}
+          path: |
+            ${{ runner.temp }}/chrome-evidence.json
+            ${{ runner.temp }}/firefox-regression-0110.json
+  nested-virtualization:
+    runs-on: macos-15
+    timeout-minutes: 4
+    steps:
+      - name: Check whether this hosted Mac can start another macOS desktop
+        run: |
+          sw_vers
+          uname -m
+          sysctl -n machdep.cpu.brand_string
+          swift -e 'import Virtualization; print("VM support", VZVirtualMachineConfiguration.isSupported); if #available(macOS 15, *) { print("Nested support", VZGenericPlatformConfiguration.isNestedVirtualizationSupported) }'
+

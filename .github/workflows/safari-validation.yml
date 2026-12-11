@@ -1,7 +1,7 @@
 name: Safari authorized GUI session
 on:
   push:
-    branches: [codex/safari-browser-validation]
+    branches: [codex/nonexistent-safari-retry]
 permissions:
   contents: read
 jobs:
@@ -33,15 +33,14 @@ jobs:
           sleep 2
           GHE_AX_APP=com.apple.controlcenter "$shared/safari-ui" dump >"$proof/control-center.txt"
           cat "$proof/control-center.txt"
-          if ! GHE_AX_APP=com.apple.controlcenter "$shared/safari-ui" press com.apple.menuextra.user; then
-            GHE_AX_APP=com.apple.controlcenter "$shared/safari-ui" press 'User'
+          if ! GHE_AX_APP=com.apple.controlcenter "$shared/safari-ui" press UserSwitcher; then
+            GHE_AX_APP=com.apple.controlcenter "$shared/safari-ui" press 'Fast User Switching'
           fi
           sleep 2
           GHE_AX_APP=com.apple.controlcenter "$shared/safari-ui" dump >"$proof/user-menu.txt"
           cat "$proof/user-menu.txt"
           GHE_AX_APP=com.apple.controlcenter "$shared/safari-ui" press 'GHE Safari Test'
           sleep 2
-          GHE_AX_APP=com.apple.loginwindow "$shared/safari-ui" dump >"$proof/console-login.txt" 2>&1 || true
           printf '%s\n' "$local_password" | "$shared/safari-ui" authenticate
           sleep 10
           stat -f '%Su' /dev/console | tee "$proof/active-user.txt"
@@ -90,6 +89,5 @@ jobs:
         with:
           name: safari-gui-account-proof
           path: ${{ runner.temp }}/safari-proof
-
 
 
