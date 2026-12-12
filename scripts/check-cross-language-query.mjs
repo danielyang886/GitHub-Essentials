@@ -463,9 +463,12 @@ const loadWithFallback = (query, page) => {
 };
 const rescue = createMerge(["original", "empty"], "original", "translated");
 const rescuePage = page => mergedPage(rescue, page, repositoryOrder(order), loadWithFallback, signal);
-assert.equal((await rescuePage(1)).rows.length, 10);
-assert.deepEqual(fallbackLoads, [["original", 1], ["empty", 1], ["translated", 1], ["translated", 2]]);
+const firstRescue = await rescuePage(1);
+assert.equal(firstRescue.rows.length, 10);
+assert.equal(firstRescue.pages, 2);
+assert.deepEqual(fallbackLoads, [["original", 1], ["empty", 1], ["translated", 1]]);
 assert.equal((await rescuePage(2)).rows.length, 3);
+assert.deepEqual(fallbackLoads.at(-1), ["translated", 2]);
 assert.equal(fallbackLoads.length, 4);
 
 fallbackLoads.length = 0;

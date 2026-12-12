@@ -34,8 +34,11 @@ export function createMerge(queries, original, fallback) {
 // determine the next result. Each source is already ordered by GitHub.
 export async function mergedPage(merge, page, compare, load, signal, parallel = 1) {
   const end = page * pageSize;
-  const hasUnreadMatch = () => merge.streams.some(stream => stream.rows.some(row =>
-    !merge.ids.has(row.id) && !merge.keys.has(row.key)));
+  // A source with more distinct results than the entire merged prefix
+  // guarantees another match without fetching the next page just to peek.
+  const hasUnreadMatch = () => merge.streams.some(stream =>
+    (stream.page && stream.total > merge.items.length) ||
+    stream.rows.some(row => !merge.ids.has(row.id) && !merge.keys.has(row.key)));
 
   async function read(stream) {
     try {

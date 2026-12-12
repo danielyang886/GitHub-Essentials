@@ -116,9 +116,11 @@
     if (!script) return;
     try {
       const initialUrl = new URL(initialPath, url);
+      const data = JSON.parse(script.textContent).payload?.blackbirdSearchRoute;
+      if (!initialUrl.searchParams.has("type") && url.searchParams.get("type") === "repositories" && data?.type === "repositories") initialUrl.searchParams.set("type", "repositories");
       initialUrl.searchParams.sort();
       if (initialUrl.href !== url.href) return;
-      return JSON.parse(script.textContent).payload?.blackbirdSearchRoute;
+      return data;
     } catch {
       return;
     }
@@ -267,7 +269,7 @@
   }
   async function mergedPage(merge, page, compare, load, signal, parallel = 1) {
     const end = page * pageSize;
-    const hasUnreadMatch = () => merge.streams.some((stream) => stream.rows.some((row) => !merge.ids.has(row.id) && !merge.keys.has(row.key)));
+    const hasUnreadMatch = () => merge.streams.some((stream) => stream.page && stream.total > merge.items.length || stream.rows.some((row) => !merge.ids.has(row.id) && !merge.keys.has(row.key)));
     async function read(stream) {
       try {
         const result = await load(stream.query, stream.page);
@@ -398,6 +400,7 @@
   function restore() {
     if (!active) return;
     active.abort.abort();
+    clearTimeout(active.start);
     clearTimeout(active.waiting);
     for (const node of active.added) node.remove();
     for (const node of active.hidden) node.removeAttribute("data-ghe-search-replaced");
@@ -473,6 +476,8 @@
     }
   }
   async function getPage(state, query, page, credentials, order) {
+    const { emptyQueries } = state.session;
+    if (page === 1 && emptyQueries.has(query)) return { rows: [], total: 0, pages: 0 };
     const url = pageUrl(state.original, page, query);
     if (query !== state.original.searchParams.get("q") && !url.searchParams.has("type")) {
       url.searchParams.set("type", "repositories");
@@ -490,6 +495,7 @@
       data = readResultPage(resultArea(template.content), url);
     }
     if (data && order?.field === "forks") await forkCounts(url, data.rows, order, signal);
+    if (page === 1 && data?.total === 0 && !signal.aborted) emptyQueries.add(query);
     return data;
   }
   function hide(state, node) {
@@ -595,7 +601,7 @@
     const load = (value, page, mergeOrder) => getPage(state, value, page, signedIn && value === query ? "same-origin" : "omit", mergeOrder);
     const compare = repositoryOrder(order);
     if (!compare) return "Cross-language results are unavailable for this sort.";
-    if (state.session.merge?.queries.join("\n") !== queries.join("\n")) {
+    if (state.session.merge?.incomplete || state.session.merge?.queries.join("\n") !== queries.join("\n")) {
       state.session.merge = { ...createMerge(queries, query, result.fallback), queries };
     }
     const output = await mergedPage(
@@ -616,9 +622,9 @@
     const query = !reloadRequired && enabled && repositoryQuery(original);
     const area = query && resultArea(document);
     const page = Number(original.searchParams.get("p") || original.searchParams.get("page") || "1");
-    if (!area || !original.searchParams.has("type") && readSearchPayload(area.app, pageUrl(original, page))?.type !== "repositories") {
+    if (!area || !original.searchParams.has("type") && !area.app.querySelector('[data-active="true"] [data-testid="nav-item-repositories"]') && readSearchPayload(area.app, pageUrl(original, page))?.type !== "repositories") {
       restore();
-      if (!enabled) session = void 0;
+      if (!query) session = void 0;
       return;
     }
     const { list, empty } = area;
@@ -626,10 +632,23 @@
     const row = list?.firstElementChild;
     if (active?.original.href === original.href && active.slot === slot && active.row === row) return;
     restore();
-    const key = pageUrl(original, 1).href;
-    if (session?.key !== key) session = { key };
+    const base = pageUrl(original, 1);
+    base.searchParams.delete("s");
+    base.searchParams.delete("o");
+    base.searchParams.set("type", "repositories");
+    base.searchParams.sort();
+    const key = base.href;
+    if (session?.key !== key || Date.now() >= session.expires) {
+      session = { key, expires: Date.now() + 12e4, sorts: /* @__PURE__ */ new Map(), emptyQueries: /* @__PURE__ */ new Set() };
+    }
+    const { field, ascending } = searchOrder(original);
+    const sort = field === "best-match" ? field : field + ":" + ascending;
+    if (!session.sorts.has(sort)) {
+      if (session.sorts.size >= 3) session.sorts.delete(session.sorts.keys().next().value);
+      session.sorts.set(sort, { emptyQueries: session.emptyQueries });
+    }
     const state = active = {
-      session,
+      session: session.sorts.get(sort),
       area,
       slot,
       row,
@@ -650,10 +669,13 @@
       state.area.empty?.removeAttribute("data-ghe-search-waiting");
       if (message || state.status) searchStatus(state, message || "");
     }
-    void supplement(state, query).then(settled, () => {
-      if (isCurrent(state) && !api.runtime?.id) requireReload();
-      else settled(Date.now() < retryAt ? "GitHub is limiting additional searches." : "Cross-language results are temporarily unavailable.");
-    });
+    state.start = setTimeout(() => {
+      if (!isCurrent(state)) return;
+      void supplement(state, query).then(settled, () => {
+        if (isCurrent(state) && !api.runtime?.id) requireReload();
+        else settled(Date.now() < retryAt ? "GitHub is limiting additional searches." : "Cross-language results are temporarily unavailable.");
+      });
+    }, 120);
   }
   function scheduleSync() {
     if (frame !== void 0) return;
