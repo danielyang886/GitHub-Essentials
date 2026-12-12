@@ -43,15 +43,23 @@ export async function mergedPage(merge, page, compare, load, signal, parallel = 
   async function read(stream) {
     try {
       const result = await load(stream.query, stream.page);
-      if (result) return result;
+      if (result) {
+        // A missing metric must not silently pass when only one stream remains.
+        for (const row of result.rows) compare(row, row);
+        if (stream.page > 1 && !result.rows.length) throw new Error("Search results changed.");
+        return result;
+      }
       throw new Error("GitHub search page unavailable.");
     } catch (error) {
       signal.throwIfAborted();
-      if (!stream.optional) throw error;
+      // Never drop a source halfway through a cursor. Retry the same frontier
+      // on the next visit instead of publishing a differently ordered prefix.
+      if (!stream.optional || stream.page > 1) throw error;
     }
   }
 
   while (merge.items.length < end || (merge.items.length === end && !hasUnreadMatch())) {
+    signal.throwIfAborted();
     const missing = merge.streams.filter(stream => !stream.rows.length && stream.page);
     const results = new Array(missing.length);
     let next = 0;
@@ -85,31 +93,34 @@ export async function mergedPage(merge, page, compare, load, signal, parallel = 
       stream.limited ||= result.total > result.pages * pageSize;
       merge.listClass ||= result.listClass;
       merge.pagination ||= result.pagination;
-      stream.rows = result.rows;
+      stream.rows = result.rows.slice().sort(compare);
       stream.page = stream.page < result.pages && result.rows.length ? stream.page + 1 : 0;
-    }
-    let best;
-    for (const stream of merge.streams) {
-      if (stream.rows.length && (!best || compare(stream.rows[0], best.rows[0]) < 0)) best = stream;
     }
     // Batched alternatives use exact phrases. Try ordinary term matching once
     // when GitHub confirmed that every original and batched search was empty.
-    if (page === 1 && merge.fallback && merge.streams.every(stream => stream.total === 0)) {
+    if (merge.fallback && merge.streams.every(stream => stream.total === 0)) {
       merge.streams.push({ query: merge.fallback, optional: true, page: 1, rows: [] });
       merge.fallback = undefined;
       continue;
     }
     if (merge.streams.every(stream => !stream.optional || !stream.total) &&
         merge.streams.some(stream => stream.optional)) break;
+    // Peeking for a next link must not consume a row from the next page.
+    if (merge.items.length === end && hasUnreadMatch()) break;
+    let best;
+    for (const stream of merge.streams) {
+      if (stream.rows.length && (!best || compare(stream.rows[0], best.rows[0]) < 0)) best = stream;
+    }
     if (!best) break;
     const row = best.rows.shift();
-    if (merge.ids.has(row.id) || merge.keys.has(row.key)) continue;
+    const duplicate = merge.ids.has(row.id) || merge.keys.has(row.key);
     merge.ids.add(row.id);
     merge.keys.add(row.key);
+    if (duplicate) continue;
     merge.items.push(row);
   }
 
-  const remaining = merge.streams.some(stream => stream.page || stream.rows.length || stream.limited);
+  const remaining = merge.streams.some(stream => stream.page || stream.limited) || hasUnreadMatch();
   const available = merge.items.length + Number(hasUnreadMatch());
   return {
     rows: merge.items.slice(end - pageSize, end),

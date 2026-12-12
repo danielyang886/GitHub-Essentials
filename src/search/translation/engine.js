@@ -81,17 +81,32 @@ const targetScripts = {
 
 function matchesTargetScript(output, target) {
   if (typeof output !== "string" || !output.trim()) return false;
-  if ((output.match(/\p{L}/gu)?.length || 0) < 8) return true;
+  if (target === "ja" && /\p{sc=Han}/u.test(output)) return true;
   if (target === "zh-Hans" && targetScripts.ja.test(output)) return false;
   return (targetScripts[target] || /\p{sc=Latin}/u).test(output);
 }
 
+function usable(text, target, input) {
+  if (!matchesTargetScript(text, target)) return false;
+  const normalize = value => value.normalize().trim().toLowerCase().replace(/[.!?。！？]+$/u, "");
+  return !/\s/u.test(input.trim()) || normalize(text) !== normalize(input);
+}
+
 async function translatePair(source, target, texts, signal, sharedFiles) {
   const ready = await browserTranslation(source, target, texts, signal).catch(() => undefined);
-  if (ready?.every(text => matchesTargetScript(text, target))) return ready;
+  if (ready?.every((text, i) => usable(text, target, texts[i]))) return ready;
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(75000)]);
   const [files, module] = await Promise.all([modelFiles(source, target, timeout, sharedFiles), compiledEngine()]);
-  return runWorker(files, texts, module, signal);
+  // A title-cased phrase can be copied as a proper name. Try sentence form
+  // in the same worker batch so a retry does not reload the model.
+  const alternate = texts.map(text => text.toLowerCase() + ".");
+  const output = await runWorker(files, [...texts, ...alternate], module, signal);
+  return texts.map((input, i) => {
+    if (usable(output[i], target, input)) return output[i];
+    const retry = output[i + texts.length]?.trim().replace(/[.!?。！？؟।]+$/u, "");
+    if (!usable(retry, target, input)) throw new Error("Incomplete translation.");
+    return retry;
+  });
 }
 
 async function detectSource(fallback, texts, targets) {

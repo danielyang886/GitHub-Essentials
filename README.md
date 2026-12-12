@@ -12,7 +12,7 @@
 
 GitHub Essentials is a lightweight browser extension for searching repositories across languages, downloading releases, files, or folders, and navigating the GitHub web app.
 
-**Active Development** · **Current development version 0.12.3** · **Last updated 2026-12-12**
+**Active Development** · **Current development version 0.12.4** · **Last updated 2026-12-12**
 
 The extension offers two ways to download from public repositories.
 
@@ -41,7 +41,7 @@ English, Simplified Chinese, Spanish, Portuguese, Russian, Japanese, Korean, Ger
 
 Cross-language search expands search keywords and shows the original repository names and descriptions. The original query remains in the search box. Search qualifiers and quoted phrases retain their syntax, and standalone project names such as `node-fetch` use standard search.
 
-One list combines unique repositories from all queries. GitHub applies the selected filters to every query. Explicit sorts compare repository values across the combined list. Best match combines the relevance order GitHub returns for each query. Pagination uses the same combined order. A count marked `≥` shows a lower bound while the full unique total is unknown. GitHub’s search limits still apply.
+One list combines unique repositories from all queries. GitHub applies the selected filters to every query. Explicit sorts compare repository values across the combined list. Best match combines the relevance order GitHub returns for each query. Pagination uses the same combined order. A count marked `≥` shows a lower bound while the full unique total is unknown. GitHub’s search limits still apply. The extension can reuse public search pages from the same tab in memory for up to 90 seconds. Turning search off clears this cache. Translations can be inaccurate, and a warning identifies incomplete searches.
 
 The installed extension is about 7 MB. A glossary search needs no model downloads. Other first-time searches across all 17 languages can download roughly 400 MB if no models are ready. Later searches reuse cached model files, including identical files shared by different language pairs. Mozilla's model storage receives only requests for model files. Translation runs on your device, and the extension sends search queries to GitHub. Standard GitHub search remains available when expansions are unavailable or GitHub limits requests.
 
@@ -58,16 +58,16 @@ In a standalone Chrome or Edge app window, **Go back** and **Go forward** sit be
 
 ### Recent updates
 
+- **0.12.4 · 2026-12-12** Reuse recent search pages, retry untranslated phrases, and keep merged results in order across navigation.
 - **0.12.3 · 2026-12-12** Keep cross-language results when switching between Best match and Most stars, and avoid unnecessary page requests.
 - **0.12.2 · 2026-12-11** Show a reload action when search loses its connection after an extension update, and keep public file and folder downloads available from open tabs.
-- **0.12.1 · 2026-12-11** Start queued cross-language search requests sooner when a request slot opens.
 
 [View commit history](../../commits/main/)
 
 ### Project status
 
 - **Download improvements are complete.** Quick Download and individual file and folder downloads passed manual acceptance in version 0.3.3. Both features use rule-based logic.
-- **AI-powered cross-language search is in pre-release testing.** It searches public repositories in 17 languages with an offline software glossary and on-device translation that prepares its models on demand.
+- **AI-powered cross-language search is under revision. Release is on hold.** It searches public repositories in 17 languages with an offline software glossary and on-device translation that prepares its models on demand.
 - **The page translation preview ended after testing in 0.11.0.** The on-device translation engine continues to expand search keywords.
 
 The extension follows GitHub’s existing interface and workflows. It adds only the controls and messages needed for its features, with minimal extra steps, resource use, and dependencies. Browser and operating system support will be updated as verification progresses.
@@ -94,7 +94,7 @@ Project code is licensed under MIT. Bundled translation engines, downloaded mode
 
 GitHub 必装工具是一款轻量浏览器扩展，用于跨语言搜索仓库、下载发布文件及指定文件或文件夹，并在 GitHub 网页应用中前进或返回。
 
-**持续开发** · **当前开发版 0.12.3** · **最新更新 2026-12-12**
+**持续开发** · **当前开发版 0.12.4** · **最新更新 2026-12-12**
 
 扩展为公开仓库提供两种下载方式。
 
@@ -123,7 +123,7 @@ GitHub 必装工具是一款轻量浏览器扩展，用于跨语言搜索仓库�
 
 跨语言搜索补充搜索关键词，显示仓库名称和描述的原文。搜索框保留原查询，搜索限定符和带引号短语保留原有语法。单独搜索 `node-fetch` 之类的项目名称时，沿用 GitHub 原生搜索。
 
-所有查询命中的仓库去重后显示在同一列表。GitHub 对每条查询应用所选筛选。指定排序会比较合并列表中所有仓库的对应数据，最佳匹配综合 GitHub 返回的相关性顺序。分页沿用同一合并顺序。去重总数未知时，带 `≥` 的计数表示至少有这么多结果。GitHub 的搜索上限仍适用。
+所有查询命中的仓库去重后显示在同一列表。GitHub 对每条查询应用所选筛选。指定排序会比较合并列表中所有仓库的对应数据，最佳匹配综合 GitHub 返回的相关性顺序。分页沿用同一合并顺序。去重总数未知时，带 `≥` 的计数表示至少有这么多结果。GitHub 的搜索上限仍适用。扩展在内存中复用同一标签页的公开搜索页面，最长 90 秒，关闭跨语言搜索即清除此缓存。译文可能不准确，搜索未完整执行时会显示提示。
 
 扩展安装目录约 7 MB。命中术语表的搜索无需下载模型。其他查询首次需要调动全部 17 种语言翻译时，如果没有可复用的模型，下载量约 400 MB。后续查询复用已缓存的模型文件，多个语种共用的相同文件只需保存一份。Mozilla 的模型存储仅接收模型文件请求。翻译在本机完成，扩展将搜索词发给 GitHub。无法扩展查询或遇到 GitHub 限流时，仍可查看 GitHub 原生结果。
 
@@ -140,16 +140,16 @@ GitHub 必装工具是一款轻量浏览器扩展，用于跨语言搜索仓库�
 
 ### 最近更新
 
+- **0.12.4 · 2026-12-12** 复用近期搜索页面，重试未译短语，改善翻页和前进后退时的结果顺序。
 - **0.12.3 · 2026-12-12** 切换最佳匹配和最多星标时保留跨语言搜索结果，减少重复请求和不必要的翻页请求。
 - **0.12.2 · 2026-12-11** 扩展更新后，搜索连接失效时提供刷新按钮，已打开的标签页仍可下载公开文件和文件夹。
-- **0.12.1 · 2026-12-11** 跨语言搜索中有请求先返回时，立即处理排队的查询，减少等待。
 
 [查看提交历史](../../commits/main/)
 
 ### 阶段进度
 
 - **第一阶段下载优化已完成。** 0.3.3 的快速下载和指定下载均已通过人工验收。下载功能均采用普通程序规则。
-- **AI 跨语言搜索进入发布前验收。** 公开仓库搜索支持 17 种语言互搜，使用离线软件术语表和按需准备模型的本机翻译。
+- **AI 跨语言搜索正在修复，正式发布暂停。** 公开仓库搜索支持 17 种语言互搜，使用离线软件术语表和按需准备模型的本机翻译。
 - **网页翻译预览在 0.11.0 验收后结束。** 本机翻译引擎继续用于补充跨语言搜索关键词。
 
 扩展沿用 GitHub 原生界面和操作习惯，只增加必要的入口和提示，尽量减少操作、资源占用和依赖。更多浏览器与操作系统的支持情况将随验证结果更新。

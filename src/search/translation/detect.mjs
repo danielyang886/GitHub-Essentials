@@ -35,7 +35,7 @@ export async function querySource(texts, languages, detectLanguage) {
   if (candidate && first.percentage >= 85 && candidate === local.language) return candidate;
   if (languages.includes("id") && first?.percentage >= 95 && indonesianHints.has(first.language) &&
       text.trim().split(/\s+/u).length >= 3) return "id";
-  if (local.language && local.reliable && local.margin >= 0.055) return local.language;
+  if (local.language && local.reliable && (local.margin >= 0.055 || text.trim().split(/\s+/u).length >= 4)) return local.language;
   // The browser sometimes assigns short Indonesian queries to neighbouring languages.
   if (languages.includes("id") && local.reliable && indonesianHints.has(local.raw) &&
       (local.margin >= 0.09 || local.raw === first?.language)) return "id";

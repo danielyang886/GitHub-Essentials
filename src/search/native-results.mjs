@@ -121,6 +121,8 @@ export function readResultPage(area, url) {
   const { app, list, pagination } = area;
   const data = readSearchPayload(app, url);
   if (data?.type !== "repositories" || data.errors?.length || !Array.isArray(data.results) ||
+      data.page !== Number(url.searchParams.get("p") || 1) || data.page_count < 0 ||
+      data.result_count < data.results.length || (data.result_count > 0 && data.page <= data.page_count && !data.results.length) ||
       data.results.length > pageSize || !Number.isSafeInteger(data.page) ||
       !Number.isSafeInteger(data.page_count) || !Number.isSafeInteger(data.result_count)) return;
   const cards = new Map(repositoryRows(list).map(({ key, row }) => [key, row]));
@@ -142,7 +144,7 @@ export function searchOrder(url) {
   const qualifier = tokens.find(token => /^sort:/i.test(token));
   const [, sort, direction] = /^sort:([\w-]+?)(?:-(asc|desc))?$/i.exec(qualifier || "") || [];
   const field = (qualifier ? sort || "unsupported" : url.searchParams.get("s"))?.toLowerCase() || "best-match";
-  return { field, ascending: (qualifier ? direction : url.searchParams.get("o")) === "asc" };
+  return { field, ascending: (qualifier ? direction : url.searchParams.get("o"))?.toLowerCase() === "asc" };
 }
 
 export function paginationFor(original, page, pages, source) {

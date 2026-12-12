@@ -17,6 +17,7 @@ let changing = false;
 let reloadRequired = false;
 let active;
 let session;
+const recent = new Map();
 let frame;
 let retryAt = 0;
 
@@ -65,7 +66,6 @@ function restore() {
   for (const node of active.hidden) node.removeAttribute("data-ghe-search-replaced");
   active.area.empty?.removeAttribute("data-ghe-search-waiting");
   const nativeList = active.area.list;
-  nativeList?.removeAttribute("data-ghe-combined-active");
   if (nativeList?.getAttribute("translate") === "no") {
     if (active.previousTranslate === null) nativeList.removeAttribute("translate");
     else nativeList.setAttribute("translate", active.previousTranslate);
@@ -112,7 +112,7 @@ async function request(url, signal, credentials, accept) {
     const retry = header === null ? 0 : Number.isFinite(Number(header)) ?
       Date.now() + Number(header) * 1000 : Date.parse(header);
     const reset = Number(response.headers.get("x-ratelimit-reset")) * 1000;
-    retryAt = Math.max(Date.now() + 60000, retry || 0, reset || 0);
+    retryAt = Math.max(retryAt, Date.now() + 60000, retry || 0, reset || 0);
     void api.storage.local.set({ [retryKey]: retryAt }).catch(() => {});
   }
   if (!response.ok || !response.headers.get("content-type")?.includes(accept)) {
@@ -152,10 +152,17 @@ async function getPage(state, query, page, credentials, order) {
     data = readResultPage(state.area, url);
   }
   if (!data) {
-    const response = await request(url, signal, credentials, "text/html");
+    const reusable = credentials === "omit";
+    const cache = html => api.runtime.sendMessage({ type: "ghe-search-page", href: url.href, html })
+      .catch(() => null);
+    const cached = reusable && await cache();
+    signal.throwIfAborted();
+    const html = cached || await (await request(url, signal, credentials, "text/html")).text();
+    signal.throwIfAborted();
     const template = document.createElement("template");
-    template.innerHTML = await response.text();
+    template.innerHTML = html;
     data = readResultPage(resultArea(template.content), url);
+    if (data && reusable && !cached) void cache(html);
   }
   if (data && order?.field === "forks") await forkCounts(url, data.rows, order, signal);
   if (page === 1 && data?.total === 0 && !signal.aborted) emptyQueries.add(query);
@@ -198,23 +205,18 @@ function renderRows(state, result) {
       card.setAttribute("data-ghe-search-row", "");
       return card;
     });
-    if (list) {
-      for (const row of list.children) hide(state, row);
-      list.append(...rows);
-      state.added.push(...rows);
-      list.setAttribute("data-ghe-combined-active", "");
-    } else {
-      const combined = document.createElement("div");
-      combined.className = result.listClass;
-      combined.setAttribute("data-testid", "results-list");
-      combined.setAttribute("data-ghe-search-list", "");
-      combined.setAttribute("data-ghe-combined-active", "");
-      combined.setAttribute("translate", "no");
-      combined.append(...rows);
-      state.slot.before(combined);
-      state.added.push(combined);
-      if (empty) hide(state, empty);
-    }
+    // Keep React's list and children intact. GitHub can replace all its
+    // rows after a history change, even after our requests have settled.
+    const combined = document.createElement("div");
+    combined.className = list?.className || result.listClass;
+    combined.setAttribute("data-testid", "results-list");
+    combined.setAttribute("data-ghe-search-list", "");
+    combined.setAttribute("data-ghe-combined-active", "");
+    combined.setAttribute("translate", "no");
+    combined.append(...rows);
+    state.slot.before(combined);
+    state.added.push(combined);
+    if (list || empty) hide(state, list || empty);
   }
 }
 
@@ -224,16 +226,14 @@ function render(state, result) {
   if (pagination) hide(state, pagination);
   const nav = paginationFor(state.original, state.page, result.pages, result.pagination || pagination);
   if (nav) {
+    // A merged page can extend beyond GitHub's native pagination. Give
+    // each page its own document history entry, including after a reload.
     nav.addEventListener("click", event => {
-      if (!pagination || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const link = event.target.closest("a[href]");
       if (!link) return;
-      const targetPage = new URL(link.href).searchParams.get("p") || "1";
-      const native = [...pagination.querySelectorAll("a[href]")].find(anchor =>
-        new URL(anchor.href).searchParams.get("p") === targetPage);
-      if (!native) return;
       event.preventDefault();
-      native.click();
+      location.assign(link.href);
     });
     if (pagination) pagination.before(nav);
     else state.slot.after(nav);
@@ -270,7 +270,9 @@ async function supplement(state, query) {
 
   const compare = repositoryOrder(order);
   if (!compare) return "Cross-language results are unavailable for this sort.";
-  if (state.session.merge?.incomplete || state.session.merge?.queries.join("\n") !== queries.join("\n")) {
+  const cursor = state.session.merge;
+  if (!cursor || (cursor.incomplete && state.page === 1 && Date.now() >= retryAt) ||
+      cursor.queries.join("\n") !== queries.join("\n")) {
     state.session.merge = { ...createMerge(queries, query, result.fallback), queries };
   }
   // Overlap at most two GitHub web pages. Fork sorting also uses the REST
@@ -293,10 +295,20 @@ function showCachedPage(state) {
   let rows = source?.items.slice(offset, offset + pageSize);
   if (!rows?.length) {
     const order = searchOrder(state.original);
-    if (order.field !== "stars" || offset) return;
-    source = session.sorts.get("best-match")?.merge;
-    if (!source?.items.length || !source.items.every(row => Number.isFinite(row.item.followers))) return;
-    rows = [...source.items].sort(repositoryOrder(order)).slice(0, pageSize);
+    const compare = repositoryOrder(order);
+    if (!compare || order.field === "best-match" || offset) return;
+    // Only reuse a prefix from the same account, query and filters. Never
+    // infer missing metrics or present a partial local sort as a full page.
+    source = undefined;
+    for (const { merge } of session.sorts.values()) {
+      if (!merge?.items.length || merge.items.length <= (source?.items.length || 0)) continue;
+      try {
+        for (const row of merge.items) compare(row, row);
+        source = merge;
+      } catch { /* This snapshot lacks the requested sort values. */ }
+    }
+    if (!source) return;
+    rows = [...source.items].sort(compare).slice(0, pageSize);
   }
   if (!source.listClass) return;
   renderRows(state, { rows, listClass: source.listClass });
@@ -320,14 +332,24 @@ function sync() {
       !area.app.querySelector('[data-active="true"] [data-testid="nav-item-repositories"]') &&
       readSearchPayload(area.app, pageUrl(original, page))?.type !== "repositories")) {
     restore();
-    if (!query) session = undefined;
+    if (!enabled) {
+      recent.clear();
+      session = undefined;
+    }
     return;
   }
 
   const { list, empty } = area;
   const slot = list || empty || area.app;
   const row = list?.firstElementChild;
-  if (active?.original.href === original.href && active.slot === slot && active.row === row) return;
+  const nativePage = area.pagination?.querySelector('[aria-current="page"]')?.textContent.trim();
+  if (nativePage && Number(nativePage) > 0 && Number(nativePage) !== page) {
+    restore();
+    return;
+  }
+  if (active?.original.href === original.href && active.slot === slot && active.row === row &&
+      active.area.pagination === area.pagination &&
+      active.added.every(node => node.isConnected || !node.matches("[data-ghe-search-row], [data-ghe-search-list]"))) return;
   restore();
   // Keep a short-lived set of independent cursors for this query and its
   // filters. GitHub emits s=&o=desc when returning to Best match.
@@ -336,18 +358,24 @@ function sync() {
   base.searchParams.delete("o");
   base.searchParams.set("type", "repositories");
   base.searchParams.sort();
-  const key = base.href;
-  if (session?.key !== key || Date.now() >= session.expires) {
-    session = { key, expires: Date.now() + 120000, sorts: new Map(), emptyQueries: new Set() };
-  }
+  const key = JSON.stringify([document.querySelector('meta[name="user-login"]')?.content || "", base.href]);
+  for (const [id, value] of recent) if (Date.now() >= value.expires) recent.delete(id);
+  session = recent.get(key) || { expires: Date.now() + 120000, sorts: new Map(), emptyQueries: new Set() };
+  recent.delete(key);
+  recent.set(key, session);
+  if (recent.size > 3) recent.delete(recent.keys().next().value);
   const { field, ascending } = searchOrder(original);
   const sort = field === "best-match" ? field : field + ":" + ascending;
-  if (!session.sorts.has(sort)) {
-    if (session.sorts.size >= 3) session.sorts.delete(session.sorts.keys().next().value);
-    session.sorts.set(sort, { emptyQueries: session.emptyQueries });
+  const selected = session.sorts.get(sort) || { emptyQueries: session.emptyQueries };
+  session.sorts.delete(sort);
+  if (session.sorts.size >= 3) {
+    // A failed sort must not evict the last usable snapshot during cooldown.
+    const unused = [...session.sorts].find(([, value]) => !value.merge?.items.length);
+    session.sorts.delete(unused?.[0] ?? session.sorts.keys().next().value);
   }
+  session.sorts.set(sort, selected);
   const state = active = {
-    session: session.sorts.get(sort), area, slot, row, original, page, abort: new AbortController(), added: [], hidden: [],
+    session: selected, area, slot, row, original, page, abort: new AbortController(), added: [], hidden: [],
     previousTranslate: list?.getAttribute("translate"), requestId: crypto.randomUUID(), pending: true
   };
   list?.setAttribute("translate", "no");
@@ -401,13 +429,14 @@ api.runtime.onMessage.addListener((message, sender) => {
   if (state.status) searchStatus(state, state.message);
 });
 new MutationObserver(scheduleSync).observe(document.body, {
-  childList: true, subtree: true, attributes: true, attributeFilter: ["open", "aria-expanded"]
+  childList: true, subtree: true, attributes: true, attributeFilter: ["open", "aria-expanded", "aria-current"]
 });
 document.addEventListener("turbo:before-cache", restore);
 for (const event of ["turbo:load", "turbo:render", "turbo:frame-load", "pjax:end"]) {
   document.addEventListener(event, scheduleSync);
 }
 window.addEventListener("popstate", scheduleSync);
+window.addEventListener("pageshow", scheduleSync);
 window.navigation?.addEventListener("currententrychange", scheduleSync);
 window.addEventListener("resize", scheduleSync);
 void api.storage.local.get([enabledKey, retryKey]).then(prefs => {

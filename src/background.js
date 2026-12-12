@@ -1378,7 +1378,7 @@
     if (han.test(text) && !latin.test(text)) return local.language === "ja" && local.margin >= 0.1 ? "ja" : "zh-Hans";
     if (candidate && first.percentage >= 85 && candidate === local.language) return candidate;
     if (languages2.includes("id") && first?.percentage >= 95 && indonesianHints.has(first.language) && text.trim().split(/\s+/u).length >= 3) return "id";
-    if (local.language && local.reliable && local.margin >= 0.055) return local.language;
+    if (local.language && local.reliable && (local.margin >= 0.055 || text.trim().split(/\s+/u).length >= 4)) return local.language;
     if (languages2.includes("id") && local.reliable && indonesianHints.has(local.raw) && (local.margin >= 0.09 || local.raw === first?.language)) return "id";
     if (candidate && first.percentage >= 95 && latin.test(text) && !shortEnglish.test(text)) return candidate;
     if (shortEnglish.test(text)) return "en";
@@ -1727,16 +1727,28 @@
   };
   function matchesTargetScript(output, target) {
     if (typeof output !== "string" || !output.trim()) return false;
-    if ((output.match(/\p{L}/gu)?.length || 0) < 8) return true;
+    if (target === "ja" && /\p{sc=Han}/u.test(output)) return true;
     if (target === "zh-Hans" && targetScripts.ja.test(output)) return false;
     return (targetScripts[target] || /\p{sc=Latin}/u).test(output);
   }
+  function usable(text, target, input) {
+    if (!matchesTargetScript(text, target)) return false;
+    const normalize = (value) => value.normalize().trim().toLowerCase().replace(/[.!?。！？]+$/u, "");
+    return !/\s/u.test(input.trim()) || normalize(text) !== normalize(input);
+  }
   async function translatePair(source, target, texts, signal, sharedFiles) {
     const ready = await browserTranslation(source, target, texts, signal).catch(() => void 0);
-    if (ready?.every((text) => matchesTargetScript(text, target))) return ready;
+    if (ready?.every((text, i) => usable(text, target, texts[i]))) return ready;
     const timeout = AbortSignal.any([signal, AbortSignal.timeout(75e3)]);
     const [files, module] = await Promise.all([modelFiles(source, target, timeout, sharedFiles), compiledEngine()]);
-    return runWorker(files, texts, module, signal);
+    const alternate2 = texts.map((text) => text.toLowerCase() + ".");
+    const output = await runWorker(files, [...texts, ...alternate2], module, signal);
+    return texts.map((input, i) => {
+      if (usable(output[i], target, input)) return output[i];
+      const retry = output[i + texts.length]?.trim().replace(/[.!?。！？؟।]+$/u, "");
+      if (!usable(retry, target, input)) throw new Error("Incomplete translation.");
+      return retry;
+    });
   }
   async function detectSource(fallback, texts, targets) {
     const api4 = globalThis.LanguageDetector;
@@ -1859,7 +1871,17 @@
 
   // src/search/background.js
   {
-    let reportProgress = function(progress) {
+    let cachedPage = function(tabId, href, html) {
+      const key = JSON.stringify([tabId, href]);
+      const now = Date.now();
+      for (const [id, page] of pages) if (page.expires <= now) pages.delete(id);
+      if (typeof html !== "string") return pages.get(key)?.html || null;
+      if (html.length > 6e5) return null;
+      pages.delete(key);
+      pages.set(key, { html, expires: now + 9e4 });
+      if (pages.size > 12) pages.delete(pages.keys().next().value);
+      return null;
+    }, reportProgress = function(progress) {
       const { tabId, requestId, ready, total } = progress;
       void api4.tabs.sendMessage(
         tabId,
@@ -1871,9 +1893,11 @@
     const api4 = globalThis.browser ?? globalThis.chrome;
     const { repositoryQuery, enabledKey } = globalThis.gheSearchScope;
     const plans = /* @__PURE__ */ new Map();
+    const pages = /* @__PURE__ */ new Map();
     api4.storage.onChanged.addListener((changes, area) => {
       if (area !== "local" || changes[enabledKey]?.newValue !== false) return;
       plans.clear();
+      pages.clear();
       cancelTranslation();
     });
     async function translate2(source, texts, targets, progress) {
@@ -1929,7 +1953,14 @@
         reportProgress(message);
         return false;
       }
-      if (message?.type !== "ghe-repository-search" || sender.id !== api4.runtime.id || sender.frameId !== 0 || !sender.tab || (sender.origin ?? URL.parse(sender.url)?.origin) !== "https://github.com" || typeof message.href !== "string" || !URL.canParse(message.href)) return false;
+      if (!["ghe-repository-search", "ghe-search-page"].includes(message?.type) || sender.id !== api4.runtime.id || sender.frameId !== 0 || !sender.tab || (sender.origin ?? URL.parse(sender.url)?.origin) !== "https://github.com" || typeof message.href !== "string" || !URL.canParse(message.href)) return false;
+      if (message.type === "ghe-search-page") {
+        const url = new URL(message.href);
+        if (Number.isInteger(sender.tab.id) && url.origin === "https://github.com" && url.pathname === "/search") {
+          reply(cachedPage(sender.tab.id, url.href, message.html));
+        }
+        return false;
+      }
       const query = repositoryQuery(message.href);
       if (!query) return false;
       const tabId = sender.tab?.id;

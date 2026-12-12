@@ -129,7 +129,7 @@
     if (!area) return;
     const { app, list, pagination } = area;
     const data = readSearchPayload(app, url);
-    if (data?.type !== "repositories" || data.errors?.length || !Array.isArray(data.results) || data.results.length > pageSize || !Number.isSafeInteger(data.page) || !Number.isSafeInteger(data.page_count) || !Number.isSafeInteger(data.result_count)) return;
+    if (data?.type !== "repositories" || data.errors?.length || !Array.isArray(data.results) || data.page !== Number(url.searchParams.get("p") || 1) || data.page_count < 0 || data.result_count < data.results.length || data.result_count > 0 && data.page <= data.page_count && !data.results.length || data.results.length > pageSize || !Number.isSafeInteger(data.page) || !Number.isSafeInteger(data.page_count) || !Number.isSafeInteger(data.result_count)) return;
     const cards = new Map(repositoryRows(list).map(({ key, row }) => [key, row]));
     const rows = [];
     for (const [index, item] of data.results.entries()) {
@@ -154,7 +154,7 @@
     const qualifier = tokens.find((token) => /^sort:/i.test(token));
     const [, sort, direction] = /^sort:([\w-]+?)(?:-(asc|desc))?$/i.exec(qualifier || "") || [];
     const field = (qualifier ? sort || "unsupported" : url.searchParams.get("s"))?.toLowerCase() || "best-match";
-    return { field, ascending: (qualifier ? direction : url.searchParams.get("o")) === "asc" };
+    return { field, ascending: (qualifier ? direction : url.searchParams.get("o"))?.toLowerCase() === "asc" };
   }
   function paginationFor(original, page, pages, source) {
     if (pages < 2) return;
@@ -273,14 +273,19 @@
     async function read(stream) {
       try {
         const result = await load(stream.query, stream.page);
-        if (result) return result;
+        if (result) {
+          for (const row of result.rows) compare(row, row);
+          if (stream.page > 1 && !result.rows.length) throw new Error("Search results changed.");
+          return result;
+        }
         throw new Error("GitHub search page unavailable.");
       } catch (error) {
         signal.throwIfAborted();
-        if (!stream.optional) throw error;
+        if (!stream.optional || stream.page > 1) throw error;
       }
     }
     while (merge.items.length < end || merge.items.length === end && !hasUnreadMatch()) {
+      signal.throwIfAborted();
       const missing = merge.streams.filter((stream) => !stream.rows.length && stream.page);
       const results = new Array(missing.length);
       let next = 0;
@@ -313,27 +318,29 @@
         stream.limited ||= result.total > result.pages * pageSize;
         merge.listClass ||= result.listClass;
         merge.pagination ||= result.pagination;
-        stream.rows = result.rows;
+        stream.rows = result.rows.slice().sort(compare);
         stream.page = stream.page < result.pages && result.rows.length ? stream.page + 1 : 0;
       }
-      let best;
-      for (const stream of merge.streams) {
-        if (stream.rows.length && (!best || compare(stream.rows[0], best.rows[0]) < 0)) best = stream;
-      }
-      if (page === 1 && merge.fallback && merge.streams.every((stream) => stream.total === 0)) {
+      if (merge.fallback && merge.streams.every((stream) => stream.total === 0)) {
         merge.streams.push({ query: merge.fallback, optional: true, page: 1, rows: [] });
         merge.fallback = void 0;
         continue;
       }
       if (merge.streams.every((stream) => !stream.optional || !stream.total) && merge.streams.some((stream) => stream.optional)) break;
+      if (merge.items.length === end && hasUnreadMatch()) break;
+      let best;
+      for (const stream of merge.streams) {
+        if (stream.rows.length && (!best || compare(stream.rows[0], best.rows[0]) < 0)) best = stream;
+      }
       if (!best) break;
       const row = best.rows.shift();
-      if (merge.ids.has(row.id) || merge.keys.has(row.key)) continue;
+      const duplicate = merge.ids.has(row.id) || merge.keys.has(row.key);
       merge.ids.add(row.id);
       merge.keys.add(row.key);
+      if (duplicate) continue;
       merge.items.push(row);
     }
-    const remaining = merge.streams.some((stream) => stream.page || stream.rows.length || stream.limited);
+    const remaining = merge.streams.some((stream) => stream.page || stream.limited) || hasUnreadMatch();
     const available = merge.items.length + Number(hasUnreadMatch());
     return {
       rows: merge.items.slice(end - pageSize, end),
@@ -362,6 +369,7 @@
   var reloadRequired = false;
   var active;
   var session;
+  var recent = /* @__PURE__ */ new Map();
   var frame;
   var retryAt = 0;
   function placeToggle() {
@@ -406,7 +414,6 @@
     for (const node of active.hidden) node.removeAttribute("data-ghe-search-replaced");
     active.area.empty?.removeAttribute("data-ghe-search-waiting");
     const nativeList = active.area.list;
-    nativeList?.removeAttribute("data-ghe-combined-active");
     if (nativeList?.getAttribute("translate") === "no") {
       if (active.previousTranslate === null) nativeList.removeAttribute("translate");
       else nativeList.setAttribute("translate", active.previousTranslate);
@@ -450,7 +457,7 @@
       const header = response.headers.get("retry-after");
       const retry = header === null ? 0 : Number.isFinite(Number(header)) ? Date.now() + Number(header) * 1e3 : Date.parse(header);
       const reset = Number(response.headers.get("x-ratelimit-reset")) * 1e3;
-      retryAt = Math.max(Date.now() + 6e4, retry || 0, reset || 0);
+      retryAt = Math.max(retryAt, Date.now() + 6e4, retry || 0, reset || 0);
       void api.storage.local.set({ [retryKey]: retryAt }).catch(() => {
       });
     }
@@ -489,10 +496,16 @@
       data = readResultPage(state.area, url);
     }
     if (!data) {
-      const response = await request(url, signal, credentials, "text/html");
+      const reusable = credentials === "omit";
+      const cache = (html2) => api.runtime.sendMessage({ type: "ghe-search-page", href: url.href, html: html2 }).catch(() => null);
+      const cached = reusable && await cache();
+      signal.throwIfAborted();
+      const html = cached || await (await request(url, signal, credentials, "text/html")).text();
+      signal.throwIfAborted();
       const template = document.createElement("template");
-      template.innerHTML = await response.text();
+      template.innerHTML = html;
       data = readResultPage(resultArea(template.content), url);
+      if (data && reusable && !cached) void cache(html);
     }
     if (data && order?.field === "forks") await forkCounts(url, data.rows, order, signal);
     if (page === 1 && data?.total === 0 && !signal.aborted) emptyQueries.add(query);
@@ -535,23 +548,16 @@
         card.setAttribute("data-ghe-search-row", "");
         return card;
       });
-      if (list) {
-        for (const row of list.children) hide(state, row);
-        list.append(...rows);
-        state.added.push(...rows);
-        list.setAttribute("data-ghe-combined-active", "");
-      } else {
-        const combined = document.createElement("div");
-        combined.className = result.listClass;
-        combined.setAttribute("data-testid", "results-list");
-        combined.setAttribute("data-ghe-search-list", "");
-        combined.setAttribute("data-ghe-combined-active", "");
-        combined.setAttribute("translate", "no");
-        combined.append(...rows);
-        state.slot.before(combined);
-        state.added.push(combined);
-        if (empty) hide(state, empty);
-      }
+      const combined = document.createElement("div");
+      combined.className = list?.className || result.listClass;
+      combined.setAttribute("data-testid", "results-list");
+      combined.setAttribute("data-ghe-search-list", "");
+      combined.setAttribute("data-ghe-combined-active", "");
+      combined.setAttribute("translate", "no");
+      combined.append(...rows);
+      state.slot.before(combined);
+      state.added.push(combined);
+      if (list || empty) hide(state, list || empty);
     }
   }
   function render(state, result) {
@@ -561,14 +567,11 @@
     const nav = paginationFor(state.original, state.page, result.pages, result.pagination || pagination);
     if (nav) {
       nav.addEventListener("click", (event) => {
-        if (!pagination || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         const link = event.target.closest("a[href]");
         if (!link) return;
-        const targetPage = new URL(link.href).searchParams.get("p") || "1";
-        const native = [...pagination.querySelectorAll("a[href]")].find((anchor) => new URL(anchor.href).searchParams.get("p") === targetPage);
-        if (!native) return;
         event.preventDefault();
-        native.click();
+        location.assign(link.href);
       });
       if (pagination) pagination.before(nav);
       else state.slot.after(nav);
@@ -604,7 +607,8 @@
     const load = (value, page, mergeOrder) => getPage(state, value, page, signedIn && value === query ? "same-origin" : "omit", mergeOrder);
     const compare = repositoryOrder(order);
     if (!compare) return "Cross-language results are unavailable for this sort.";
-    if (state.session.merge?.incomplete || state.session.merge?.queries.join("\n") !== queries.join("\n")) {
+    const cursor = state.session.merge;
+    if (!cursor || cursor.incomplete && state.page === 1 && Date.now() >= retryAt || cursor.queries.join("\n") !== queries.join("\n")) {
       state.session.merge = { ...createMerge(queries, query, result.fallback), queries };
     }
     const output = await mergedPage(
@@ -626,10 +630,19 @@
     let rows = source?.items.slice(offset, offset + pageSize);
     if (!rows?.length) {
       const order = searchOrder(state.original);
-      if (order.field !== "stars" || offset) return;
-      source = session.sorts.get("best-match")?.merge;
-      if (!source?.items.length || !source.items.every((row) => Number.isFinite(row.item.followers))) return;
-      rows = [...source.items].sort(repositoryOrder(order)).slice(0, pageSize);
+      const compare = repositoryOrder(order);
+      if (!compare || order.field === "best-match" || offset) return;
+      source = void 0;
+      for (const { merge } of session.sorts.values()) {
+        if (!merge?.items.length || merge.items.length <= (source?.items.length || 0)) continue;
+        try {
+          for (const row of merge.items) compare(row, row);
+          source = merge;
+        } catch {
+        }
+      }
+      if (!source) return;
+      rows = [...source.items].sort(compare).slice(0, pageSize);
     }
     if (!source.listClass) return;
     renderRows(state, { rows, listClass: source.listClass });
@@ -648,31 +661,44 @@
     const page = Number(original.searchParams.get("p") || original.searchParams.get("page") || "1");
     if (!area || !area.limited && !original.searchParams.has("type") && !area.app.querySelector('[data-active="true"] [data-testid="nav-item-repositories"]') && readSearchPayload(area.app, pageUrl(original, page))?.type !== "repositories") {
       restore();
-      if (!query) session = void 0;
+      if (!enabled) {
+        recent.clear();
+        session = void 0;
+      }
       return;
     }
     const { list, empty } = area;
     const slot = list || empty || area.app;
     const row = list?.firstElementChild;
-    if (active?.original.href === original.href && active.slot === slot && active.row === row) return;
+    const nativePage = area.pagination?.querySelector('[aria-current="page"]')?.textContent.trim();
+    if (nativePage && Number(nativePage) > 0 && Number(nativePage) !== page) {
+      restore();
+      return;
+    }
+    if (active?.original.href === original.href && active.slot === slot && active.row === row && active.area.pagination === area.pagination && active.added.every((node) => node.isConnected || !node.matches("[data-ghe-search-row], [data-ghe-search-list]"))) return;
     restore();
     const base = pageUrl(original, 1);
     base.searchParams.delete("s");
     base.searchParams.delete("o");
     base.searchParams.set("type", "repositories");
     base.searchParams.sort();
-    const key = base.href;
-    if (session?.key !== key || Date.now() >= session.expires) {
-      session = { key, expires: Date.now() + 12e4, sorts: /* @__PURE__ */ new Map(), emptyQueries: /* @__PURE__ */ new Set() };
-    }
+    const key = JSON.stringify([document.querySelector('meta[name="user-login"]')?.content || "", base.href]);
+    for (const [id, value] of recent) if (Date.now() >= value.expires) recent.delete(id);
+    session = recent.get(key) || { expires: Date.now() + 12e4, sorts: /* @__PURE__ */ new Map(), emptyQueries: /* @__PURE__ */ new Set() };
+    recent.delete(key);
+    recent.set(key, session);
+    if (recent.size > 3) recent.delete(recent.keys().next().value);
     const { field, ascending } = searchOrder(original);
     const sort = field === "best-match" ? field : field + ":" + ascending;
-    if (!session.sorts.has(sort)) {
-      if (session.sorts.size >= 3) session.sorts.delete(session.sorts.keys().next().value);
-      session.sorts.set(sort, { emptyQueries: session.emptyQueries });
+    const selected = session.sorts.get(sort) || { emptyQueries: session.emptyQueries };
+    session.sorts.delete(sort);
+    if (session.sorts.size >= 3) {
+      const unused = [...session.sorts].find(([, value]) => !value.merge?.items.length);
+      session.sorts.delete(unused?.[0] ?? session.sorts.keys().next().value);
     }
+    session.sorts.set(sort, selected);
     const state = active = {
-      session: session.sorts.get(sort),
+      session: selected,
       area,
       slot,
       row,
@@ -732,13 +758,14 @@
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ["open", "aria-expanded"]
+    attributeFilter: ["open", "aria-expanded", "aria-current"]
   });
   document.addEventListener("turbo:before-cache", restore);
   for (const event of ["turbo:load", "turbo:render", "turbo:frame-load", "pjax:end"]) {
     document.addEventListener(event, scheduleSync);
   }
   window.addEventListener("popstate", scheduleSync);
+  window.addEventListener("pageshow", scheduleSync);
   window.navigation?.addEventListener("currententrychange", scheduleSync);
   window.addEventListener("resize", scheduleSync);
   void api.storage.local.get([enabledKey, retryKey]).then((prefs) => {

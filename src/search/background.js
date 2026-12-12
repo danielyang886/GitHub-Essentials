@@ -8,10 +8,27 @@ import { cancelTranslation, translateQueryLocally, translationDocument } from ".
   const api = globalThis.browser ?? globalThis.chrome;
   const { repositoryQuery, enabledKey } = globalThis.gheSearchScope;
   const plans = new Map();
+  // Keep only anonymous, validated search responses in memory. A reload or
+  // full navigation loses the content script, but can reuse the same tab's
+  // recent pages while this background context is alive.
+  const pages = new Map();
+
+  function cachedPage(tabId, href, html) {
+    const key = JSON.stringify([tabId, href]);
+    const now = Date.now();
+    for (const [id, page] of pages) if (page.expires <= now) pages.delete(id);
+    if (typeof html !== "string") return pages.get(key)?.html || null;
+    if (html.length > 600000) return null;
+    pages.delete(key);
+    pages.set(key, { html, expires: now + 90000 });
+    if (pages.size > 12) pages.delete(pages.keys().next().value);
+    return null;
+  }
 
   api.storage.onChanged.addListener((changes, area) => {
     if (area !== "local" || changes[enabledKey]?.newValue !== false) return;
     plans.clear();
+    pages.clear();
     cancelTranslation();
   });
 
@@ -77,9 +94,17 @@ import { cancelTranslation, translateQueryLocally, translationDocument } from ".
       reportProgress(message);
       return false;
     }
-    if (message?.type !== "ghe-repository-search" || sender.id !== api.runtime.id || sender.frameId !== 0 ||
+    if (!["ghe-repository-search", "ghe-search-page"].includes(message?.type) ||
+        sender.id !== api.runtime.id || sender.frameId !== 0 ||
         !sender.tab || (sender.origin ?? URL.parse(sender.url)?.origin) !== "https://github.com" ||
         typeof message.href !== "string" || !URL.canParse(message.href)) return false;
+    if (message.type === "ghe-search-page") {
+      const url = new URL(message.href);
+      if (Number.isInteger(sender.tab.id) && url.origin === "https://github.com" && url.pathname === "/search") {
+        reply(cachedPage(sender.tab.id, url.href, message.html));
+      }
+      return false;
+    }
     // Chromium may report the original sender URL after a same-document navigation.
     const query = repositoryQuery(message.href);
     if (!query) return false;
