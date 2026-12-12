@@ -88,10 +88,10 @@ const GHESelection = (() => {
     try {
       result = await (globalThis.browser ?? globalThis.chrome).runtime.sendMessage({ ...selection, type: "selected-download" });
     } catch {
-      throw new Error("Could not reach the extension. Try again.");
+      // An open tab can lose its background connection after an extension update.
     }
     signal.throwIfAborted();
-    if (result?.webFallback) {
+    if (!result || result.webFallback) {
       try { result = await GHEWeb.selectedFiles(selection, signal); }
       catch (error) {
         signal.throwIfAborted();
