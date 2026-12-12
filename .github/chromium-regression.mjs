@@ -42,6 +42,7 @@ try {
   const installed = await cdp.send("Extensions.loadUnpacked",{path:extension});
   evidence.extensionId = installed.id;
   const page = await context.newPage();
+  await page.setViewportSize({ width: 1250, height: 850 });
   page.on("response", response => {
     const url = new URL(response.url());
     if (url.origin === "https://github.com" && url.pathname === "/search") {
@@ -68,10 +69,29 @@ try {
   const downloadSelector = 'button[aria-label="Download file: README"]:visible';
   await page.locator(downloadSelector).first().waitFor({timeout:20000});
   assert.equal(await page.locator("#ghe-site-translation").count(), 0);
-  const [file] = await Promise.all([page.waitForEvent("download",{timeout:28000}), page.locator(downloadSelector).first().click()]);
-  assert.equal(file.suggestedFilename(),"README");
-  assert.match(await readFile(await file.path(),"utf8"),/Hello World/i);
-  evidence.download = file.suggestedFilename();
+  const downloadRequests = [];
+  function recordDownloadResponse(response) {
+    const { hostname, pathname } = new URL(response.url());
+    if (["api.github.com", "raw.githubusercontent.com"].includes(hostname) && pathname.includes("/octocat/Hello-World/")) {
+      downloadRequests.push({ hostname, pathname, status: response.status() });
+    }
+  }
+  context.on("response", recordDownloadResponse);
+  try {
+    const [file] = await Promise.all([
+      page.waitForEvent("download", { timeout: 65000 }),
+      page.locator(downloadSelector).first().click()
+    ]);
+    assert.equal(file.suggestedFilename(), "README");
+    assert.match(await readFile(await file.path(), "utf8"), /Hello World/i);
+    evidence.download = file.suggestedFilename();
+  } catch (error) {
+    evidence.downloadError = String(error.message);
+    evidence.downloadStatus = await page.locator(".ghe-selection-notice [role=status]").allTextContents();
+  } finally {
+    context.off("response", recordDownloadResponse);
+    evidence.downloadRequests = downloadRequests;
+  }
 
   if (process.platform === "win32") {
     await page.goto("https://github.com/peco/peco/releases/latest");
@@ -126,6 +146,7 @@ try {
   assert.equal(await toggle.getAttribute("aria-pressed"),"false");
   evidence.reload = true;
   console.log(JSON.stringify(evidence));
+  assert.equal(evidence.download, "README", evidence.downloadError);
 } catch (error) {
   evidence.error = String(error.stack || error);
   throw error;

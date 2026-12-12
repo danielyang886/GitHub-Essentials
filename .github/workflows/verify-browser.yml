@@ -5,6 +5,11 @@ on:
     branches: [codex/0.12-browser-validation]
     paths: [src/**, scripts/**, .github/webkit-validation.swift, .github/workflows/verify-browser.yml]
   workflow_dispatch:
+    inputs:
+      intel_chrome_only:
+        description: Run the Chrome regression on Intel macOS only
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15-intel, macos-15]
+        os: ${{ fromJSON(inputs.intel_chrome_only && '["macos-15-intel"]' || '["ubuntu-24.04","macos-15-intel","macos-15"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 9
     steps:
@@ -44,7 +49,7 @@ jobs:
           path: ${{ runner.temp }}/chrome-evidence.json
 
   firefox:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.intel_chrome_only
     strategy:
       fail-fast: false
       matrix:
@@ -72,6 +77,7 @@ jobs:
           path: ${{ runner.temp }}/firefox-regression-0120.json
 
   webkit:
+    if: ${{ !inputs.intel_chrome_only }}
     strategy:
       fail-fast: false
       matrix:
