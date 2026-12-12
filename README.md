@@ -12,7 +12,7 @@
 
 GitHub Essentials is a lightweight browser extension for searching repositories across languages, downloading releases, files, or folders, and navigating the GitHub web app.
 
-**Active Development** · **Current development version 0.12.2** · **Last updated 2026-12-11**
+**Active Development** · **Current development version 0.12.3** · **Last updated 2026-12-12**
 
 The extension offers two ways to download from public repositories.
 
@@ -58,9 +58,9 @@ In a standalone Chrome or Edge app window, **Go back** and **Go forward** sit be
 
 ### Recent updates
 
+- **0.12.3 · 2026-12-12** Keep cross-language results when switching between Best match and Most stars, and avoid unnecessary page requests.
 - **0.12.2 · 2026-12-11** Show a reload action when search loses its connection after an extension update, and keep public file and folder downloads available from open tabs.
 - **0.12.1 · 2026-12-11** Start queued cross-language search requests sooner when a request slot opens.
-- **0.12.0 · 2026-12-11** Speed up cross-language repository results, fix Firefox manifest warnings, and retire the page translation preview.
 
 [View commit history](../../commits/main/)
 
@@ -94,7 +94,7 @@ Project code is licensed under MIT. Bundled translation engines, downloaded mode
 
 GitHub 必装工具是一款轻量浏览器扩展，用于跨语言搜索仓库、下载发布文件及指定文件或文件夹，并在 GitHub 网页应用中前进或返回。
 
-**持续开发** · **当前开发版 0.12.2** · **最新更新 2026-12-11**
+**持续开发** · **当前开发版 0.12.3** · **最新更新 2026-12-12**
 
 扩展为公开仓库提供两种下载方式。
 
@@ -140,9 +140,9 @@ GitHub 必装工具是一款轻量浏览器扩展，用于跨语言搜索仓库�
 
 ### 最近更新
 
+- **0.12.3 · 2026-12-12** 切换最佳匹配和最多星标时保留跨语言搜索结果，减少重复请求和不必要的翻页请求。
 - **0.12.2 · 2026-12-11** 扩展更新后，搜索连接失效时提供刷新按钮，已打开的标签页仍可下载公开文件和文件夹。
 - **0.12.1 · 2026-12-11** 跨语言搜索中有请求先返回时，立即处理排队的查询，减少等待。
-- **0.12.0 · 2026-12-11** 加快跨语言仓库搜索，修复 Firefox 扩展清单警告，并撤下全站翻译预览。
 
 [查看提交历史](../../commits/main/)
 

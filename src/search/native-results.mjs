@@ -104,9 +104,13 @@ export function readSearchPayload(app, url) {
   if (!script) return;
   try {
     const initialUrl = new URL(initialPath, url);
+    const data = JSON.parse(script.textContent).payload?.blackbirdSearchRoute;
+    // GitHub can add type=repositories after hydrating an untyped URL.
+    if (!initialUrl.searchParams.has("type") && url.searchParams.get("type") === "repositories" &&
+        data?.type === "repositories") initialUrl.searchParams.set("type", "repositories");
     initialUrl.searchParams.sort();
     if (initialUrl.href !== url.href) return;
-    return JSON.parse(script.textContent).payload?.blackbirdSearchRoute;
+    return data;
   } catch {
     return;
   }
