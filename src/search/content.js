@@ -527,9 +527,8 @@
       state.added.push(replacement);
     }
   }
-  function render(state, result) {
-    const { list, empty, pagination } = state.area;
-    const slot = list || empty;
+  function renderRows(state, result) {
+    const { list, empty } = state.area;
     if (result.rows.length && result.listClass) {
       const rows = result.rows.map(({ row }) => {
         const card = copyCard(row, state.original.href);
@@ -549,11 +548,15 @@
         combined.setAttribute("data-ghe-combined-active", "");
         combined.setAttribute("translate", "no");
         combined.append(...rows);
-        empty.before(combined);
+        state.slot.before(combined);
         state.added.push(combined);
-        hide(state, empty);
+        if (empty) hide(state, empty);
       }
     }
+  }
+  function render(state, result) {
+    const { pagination } = state.area;
+    renderRows(state, result);
     if (pagination) hide(state, pagination);
     const nav = paginationFor(state.original, state.page, result.pages, result.pagination || pagination);
     if (nav) {
@@ -568,7 +571,7 @@
         native.click();
       });
       if (pagination) pagination.before(nav);
-      else slot.after(nav);
+      else state.slot.after(nav);
       state.added.push(nav);
     }
     showCount(state, result);
@@ -616,19 +619,40 @@
     if (output.rows.length && state.session.merge.streams.some((stream) => stream.optional && stream.total > 0) && isCurrent(state)) render(state, output);
     return incomplete;
   }
+  function showCachedPage(state) {
+    const current = state.session.merge;
+    const offset = (state.page - 1) * pageSize;
+    let source = current;
+    let rows = source?.items.slice(offset, offset + pageSize);
+    if (!rows?.length) {
+      const order = searchOrder(state.original);
+      if (order.field !== "stars" || offset) return;
+      source = session.sorts.get("best-match")?.merge;
+      if (!source?.items.length || !source.items.every((row) => Number.isFinite(row.item.followers))) return;
+      rows = [...source.items].sort(repositoryOrder(order)).slice(0, pageSize);
+    }
+    if (!source.listClass) return;
+    renderRows(state, { rows, listClass: source.listClass });
+    if (state.area.empty) showCount(state, { total: source.items.length, approximate: true });
+    return "GitHub is limiting searches. Showing cached matches only.";
+  }
   function sync() {
     placeToggle();
     const original = new URL(location.href);
     const query = !reloadRequired && enabled && repositoryQuery(original);
-    const area = query && resultArea(document);
+    let area = query && resultArea(document);
+    if (query && !area && session) {
+      const app = document.querySelector('main > react-app[app-name="blackbird-search"]');
+      if (app && /Status:\s*429\b/.test(app.innerText)) area = { app, limited: true };
+    }
     const page = Number(original.searchParams.get("p") || original.searchParams.get("page") || "1");
-    if (!area || !original.searchParams.has("type") && !area.app.querySelector('[data-active="true"] [data-testid="nav-item-repositories"]') && readSearchPayload(area.app, pageUrl(original, page))?.type !== "repositories") {
+    if (!area || !area.limited && !original.searchParams.has("type") && !area.app.querySelector('[data-active="true"] [data-testid="nav-item-repositories"]') && readSearchPayload(area.app, pageUrl(original, page))?.type !== "repositories") {
       restore();
       if (!query) session = void 0;
       return;
     }
     const { list, empty } = area;
-    const slot = list || empty;
+    const slot = list || empty || area.app;
     const row = list?.firstElementChild;
     if (active?.original.href === original.href && active.slot === slot && active.row === row) return;
     restore();
@@ -667,7 +691,14 @@
       state.pending = false;
       if (!isCurrent(state)) return;
       state.area.empty?.removeAttribute("data-ghe-search-waiting");
+      if (area.limited || area.empty && message && Date.now() < retryAt && !state.added.some((node) => node.hasAttribute("data-ghe-search-list"))) {
+        message = showCachedPage(state) || message;
+      }
       if (message || state.status) searchStatus(state, message || "");
+    }
+    if (area.limited) {
+      settled("");
+      return;
     }
     state.start = setTimeout(() => {
       if (!isCurrent(state)) return;
