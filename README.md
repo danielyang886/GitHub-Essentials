@@ -10,9 +10,9 @@
 >
 > Thank you for being part of my journey!
 
-GitHub Essentials is a lightweight browser extension for translating GitHub pages, searching repositories across languages, downloading releases, files, or folders, and navigating the GitHub web app.
+GitHub Essentials is a lightweight browser extension for searching repositories across languages, downloading releases, files, or folders, and navigating the GitHub web app.
 
-**Active Development** · **Current development version 0.11.0** · **Last updated 2026-12-11**
+**Active Development** · **Current development version 0.12.2** · **Last updated 2026-12-11**
 
 The extension offers two ways to download from public repositories.
 
@@ -22,12 +22,13 @@ The extension offers two ways to download from public repositories.
 ### Install the development version
 
 1. Click **Code → Download ZIP**, then extract the archive.
-2. Open your browser’s extensions page and enable developer mode.
-3. Click **Load unpacked** and select the `src` folder.
+2. In Chrome, Edge, Brave, or Opera, open the extensions page and enable developer mode. Click **Load unpacked** and select the `src` folder.
+3. In Firefox, use Node.js to run `node scripts/prepare-browser.mjs firefox` from the extracted folder. Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and select `dist/firefox/manifest.json`. Firefox clears temporary add-ons when it exits.
+4. On macOS, run `node scripts/prepare-browser.mjs safari` to generate the Safari extension for packaging with Xcode. Installation and use in the Safari desktop app remain unverified.
 
-Refresh GitHub to start using the extension in Chrome or Edge.
+Refresh any open GitHub pages after installing or updating. This also clears any text translated by the 0.11.0 preview.
 
-This build was verified on Chrome 158 and Edge 158 on Windows 11 x64. Page translation, repository search, and individual file downloads were also verified on Chrome for macOS and Ubuntu and on Brave, Opera, and Firefox for Windows. A browser store release is pending.
+This development build was tested on Chrome, Edge, Brave, Opera, and Firefox on Windows 11 x64. Chrome and Firefox were also tested on macOS 15 (Intel and Apple silicon) and Ubuntu 24.04 x64. A browser store release is pending.
 
 After editing the background or search content script sources, run `npm ci` and `npm run build:background` from the repository root to update the bundled scripts.
 
@@ -44,12 +45,6 @@ One list combines unique repositories from all queries. GitHub applies the selec
 
 The installed extension is about 7 MB. A glossary search needs no model downloads. Other first-time searches across all 17 languages can download roughly 400 MB if no models are ready. Later searches reuse cached model files, including identical files shared by different language pairs. Mozilla's model storage receives only requests for model files. Translation runs on your device, and the extension sends search queries to GitHub. Standard GitHub search remains available when expansions are unavailable or GitHub limits requests.
 
-### Page translation preview
-
-On a GitHub page, open **Translate page** in the lower-right corner, select one of the 17 target languages, and click **Translate**. The extension detects languages sentence by sentence, including when several languages share a paragraph. Use **Show original** to restore the page. Opening another GitHub page also ends the current translation. Code blocks, editable fields, account names in navigation, and text marked to stay in its original language are preserved.
-
-Translation runs on your device and requires no account or API key. Your first use may download model files. The extension reuses the same model cache as cross-language search. If any passages remain in the original language, use **Retry** to try them again.
-
 ### Web app navigation
 
 In a standalone Chrome or Edge app window, **Go back** and **Go forward** sit before the GitHub logo and after the GitHub menu where that menu is available. Each button is disabled when its direction is unavailable.
@@ -63,9 +58,9 @@ In a standalone Chrome or Edge app window, **Go back** and **Go forward** sit be
 
 ### Recent updates
 
-- **0.11.0 · 2026-12-11** Translate mixed-language paragraphs and restore original text. Improve search language detection and recover matches when translated phrases return no results.
-- **0.10.3 · 2026-12-08** Fix intermittent background script loading errors when reloading the extension.
-- **0.10.2 · 2026-12-08** Restore page translation when an open GitHub page loses its extension connection after a reload.
+- **0.12.2 · 2026-12-11** Show a reload action when search loses its connection after an extension update, and keep public file and folder downloads available from open tabs.
+- **0.12.1 · 2026-12-11** Start queued cross-language search requests sooner when a request slot opens.
+- **0.12.0 · 2026-12-11** Speed up cross-language repository results, fix Firefox manifest warnings, and retire the page translation preview.
 
 [View commit history](../../commits/main/)
 
@@ -73,7 +68,7 @@ In a standalone Chrome or Edge app window, **Go back** and **Go forward** sit be
 
 - **Download improvements are complete.** Quick Download and individual file and folder downloads passed manual acceptance in version 0.3.3. Both features use rule-based logic.
 - **AI-powered cross-language search is in development.** It searches public repositories in 17 languages with an offline software glossary and on-device translation that prepares its models on demand.
-- **Page translation is available as a development preview.** It translates mixed-language text using the same on-device engine.
+- **The page translation preview ended after testing in 0.11.0.** The on-device translation engine continues to expand search keywords.
 
 The extension follows GitHub’s existing interface and workflows. It adds only the controls and messages needed for its features, with minimal extra steps, resource use, and dependencies. Browser and operating system support will be updated as verification progresses.
 
@@ -97,9 +92,9 @@ Project code is licensed under MIT. Bundled translation engines, downloaded mode
 >
 > 谢谢你陪我走过这段旅程！
 
-GitHub 必装工具是一款轻量浏览器扩展，可翻译 GitHub 网页、跨语言搜索仓库、下载发布文件及指定文件或文件夹，并在 GitHub 网页应用中前进或返回。
+GitHub 必装工具是一款轻量浏览器扩展，用于跨语言搜索仓库、下载发布文件及指定文件或文件夹，并在 GitHub 网页应用中前进或返回。
 
-**持续开发** · **当前开发版 0.11.0** · **最新更新 2026-12-11**
+**持续开发** · **当前开发版 0.12.2** · **最新更新 2026-12-11**
 
 扩展为公开仓库提供两种下载方式。
 
@@ -109,12 +104,13 @@ GitHub 必装工具是一款轻量浏览器扩展，可翻译 GitHub 网页、�
 ### 安装开发版
 
 1. 打开仓库的代码菜单，选择下载 ZIP 并解压。
-2. 打开浏览器的扩展管理页，开启开发者模式。
-3. 点击「加载解压缩的扩展」，选择 `src` 文件夹。
+2. 在 Chrome、Edge、Brave 或 Opera 中打开扩展管理页，开启开发者模式，点击「加载解压缩的扩展」，选择 `src` 文件夹。
+3. 在 Firefox 中，先用 Node.js 从解压目录运行 `node scripts/prepare-browser.mjs firefox`。打开 `about:debugging#/runtime/this-firefox`，点击「临时载入附加组件」，选择 `dist/firefox/manifest.json`。退出 Firefox 后，临时扩展需要重新加载。
+4. 在 macOS 上运行 `node scripts/prepare-browser.mjs safari`，生成供 Xcode 打包的 Safari 扩展。Safari 桌面应用内的安装和使用仍未验证。
 
-在 Chrome 或 Edge 中刷新 GitHub 页面即可使用。
+安装或升级后刷新已打开的 GitHub 页面，即可清除 0.11.0 预览版留下的译文。
 
-本开发版已在 Windows 11 x64 的 Chrome 158 和 Edge 158 验证。网页翻译、仓库搜索和指定文件下载也已在 macOS 与 Ubuntu 的 Chrome，以及 Windows 的 Brave、Opera 和 Firefox 验证。正式商店版待发布。
+本开发版已在 Windows 11 x64 的 Chrome、Edge、Brave、Opera 和 Firefox，macOS 15（Intel 和 Apple 芯片）的 Chrome 和 Firefox，以及 Ubuntu 24.04 x64 的 Chrome 和 Firefox 实测。正式商店版待发布。
 
 修改后台或搜索内容脚本源码后，在仓库根目录运行 `npm ci` 和 `npm run build:background`，更新随扩展交付的脚本。
 
@@ -131,12 +127,6 @@ GitHub 必装工具是一款轻量浏览器扩展，可翻译 GitHub 网页、�
 
 扩展安装目录约 7 MB。命中术语表的搜索无需下载模型。其他查询首次需要调动全部 17 种语言翻译时，如果没有可复用的模型，下载量约 400 MB。后续查询复用已缓存的模型文件，多个语种共用的相同文件只需保存一份。Mozilla 的模型存储仅接收模型文件请求。翻译在本机完成，扩展将搜索词发给 GitHub。无法扩展查询或遇到 GitHub 限流时，仍可查看 GitHub 原生结果。
 
-### 网页翻译预览
-
-在 GitHub 网页右下角打开 **Translate page**，从 17 种目标语言中选择一种，再点击 **Translate**。扩展逐句判断语言，可处理同一段落中的多种语言。点击 **Show original** 可恢复原文。打开其他 GitHub 页面也会结束当前翻译。代码块、可编辑字段、导航中的账号名和标记为保留原文的文字会保留。
-
-翻译在本机运行，无需账号或 API Key。首次使用可能需要下载模型，扩展与跨语言搜索共用模型缓存。仍有原文段落时，可点击 **Retry** 重试。
-
 ### 网页应用导航
 
 在 Chrome 或 Edge 的独立应用窗口中，返回和前进按钮位于 GitHub Logo 前方。页面有 GitHub 菜单时，两个按钮紧随其后。相应方向没有可访问页面时，按钮会禁用。
@@ -150,9 +140,9 @@ GitHub 必装工具是一款轻量浏览器扩展，可翻译 GitHub 网页、�
 
 ### 最近更新
 
-- **0.11.0 · 2026-12-11** 改进混合语言段落翻译和原文恢复。改善搜索语种识别，在翻译短语无结果时补回相关仓库。
-- **0.10.3 · 2026-12-08** 修复重新加载扩展时偶发的后台脚本加载错误。
-- **0.10.2 · 2026-12-08** 修复扩展重载后，已打开的 GitHub 页面无法恢复翻译连接的问题。
+- **0.12.2 · 2026-12-11** 扩展更新后，搜索连接失效时提供刷新按钮，已打开的标签页仍可下载公开文件和文件夹。
+- **0.12.1 · 2026-12-11** 跨语言搜索中有请求先返回时，立即处理排队的查询，减少等待。
+- **0.12.0 · 2026-12-11** 加快跨语言仓库搜索，修复 Firefox 扩展清单警告，并撤下全站翻译预览。
 
 [查看提交历史](../../commits/main/)
 
@@ -160,7 +150,7 @@ GitHub 必装工具是一款轻量浏览器扩展，可翻译 GitHub 网页、�
 
 - **第一阶段下载优化已完成。** 0.3.3 的快速下载和指定下载均已通过人工验收。下载功能均采用普通程序规则。
 - **AI 跨语言搜索开发中。** 公开仓库搜索支持 17 种语言互搜，使用离线软件术语表和按需准备模型的本机翻译。
-- **网页翻译已提供开发预览。** 使用同一本机引擎翻译混合语言文字。
+- **网页翻译预览在 0.11.0 验收后结束。** 本机翻译引擎继续用于补充跨语言搜索关键词。
 
 扩展沿用 GitHub 原生界面和操作习惯，只增加必要的入口和提示，尽量减少操作、资源占用和依赖。更多浏览器与操作系统的支持情况将随验证结果更新。
 

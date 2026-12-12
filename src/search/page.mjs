@@ -14,14 +14,17 @@ toggle.setAttribute("aria-label", "Cross-language repository search");
 
 let enabled = false;
 let changing = false;
+let reloadRequired = false;
 let active;
 let session;
 let frame;
 let retryAt = 0;
 
 function placeToggle() {
-  toggle.setAttribute("aria-pressed", String(enabled));
-  toggle.title = "Cross-language search · " + (enabled ? "On" : "Off");
+  if (!reloadRequired) {
+    toggle.setAttribute("aria-pressed", String(enabled));
+    toggle.title = "Cross-language search · " + (enabled ? "On" : "Off");
+  }
   const anchors = 'input[aria-label="Search or jump to"], query-builder input[role="combobox"], ' +
     'header button[aria-haspopup="dialog"][aria-label$=", type / to search"], button[data-target="qbsearch-input.inputButton"]';
   const visible = [...document.querySelectorAll(anchors)].filter(element => element.getClientRects().length);
@@ -34,6 +37,10 @@ function placeToggle() {
 
 toggle.addEventListener("click", async event => {
   event.stopPropagation();
+  if (reloadRequired) {
+    location.reload();
+    return;
+  }
   if (changing) return;
   changing = true;
   try {
@@ -42,7 +49,8 @@ toggle.addEventListener("click", async event => {
     enabled = value;
     sync();
   } catch (error) {
-    toggle.title = error.message;
+    if (!api.runtime?.id) requireReload();
+    else toggle.title = error.message;
   } finally {
     changing = false;
   }
@@ -62,6 +70,15 @@ function restore() {
     else nativeList.setAttribute("translate", active.previousTranslate);
   }
   active = undefined;
+}
+
+function requireReload() {
+  reloadRequired = true;
+  restore();
+  toggle.removeAttribute("aria-pressed");
+  toggle.textContent = "Reload page";
+  toggle.title = "Reload GitHub to reconnect cross-language search";
+  toggle.setAttribute("aria-label", toggle.title);
 }
 
 function searchStatus(state, text) {
@@ -262,7 +279,7 @@ async function supplement(state, query) {
 function sync() {
   placeToggle();
   const original = new URL(location.href);
-  const query = enabled && repositoryQuery(original);
+  const query = !reloadRequired && enabled && repositoryQuery(original);
   const area = query && resultArea(document);
   const page = Number(original.searchParams.get("p") || original.searchParams.get("page") || "1");
   if (!area || (!original.searchParams.has("type") &&
@@ -291,8 +308,11 @@ function sync() {
     state.area.empty?.removeAttribute("data-ghe-search-waiting");
     if (message || state.status) searchStatus(state, message || "");
   }
-  void supplement(state, query).then(settled, () => settled(Date.now() < retryAt ?
-    "GitHub is limiting additional searches." : "Cross-language results are temporarily unavailable."));
+  void supplement(state, query).then(settled, () => {
+    if (isCurrent(state) && !api.runtime?.id) requireReload();
+    else settled(Date.now() < retryAt ? "GitHub is limiting additional searches." :
+      "Cross-language results are temporarily unavailable.");
+  });
 }
 
 function scheduleSync() {
