@@ -1,6 +1,8 @@
 (() => {
   "use strict";
 
+  const ui = globalThis.GHELabels;
+
   const buttonId = "ghe-quick-download";
   const panelId = "ghe-download-panel";
   let mount, button, panel;
@@ -72,12 +74,12 @@
   function alternateLinks(repository, tag, { source, official }) {
     const base = `/${repository.owner}/${repository.repo}`;
     const links = [];
-    if (official) links.push({ href: official.href, label: "Official downloads" });
+    if (official) links.push({ href: official.href, label: ui.official });
     if (source) {
       const ref = tag ? "refs/tags/" + tag.split("/").map(encodeURIComponent).join("/") : "HEAD";
-      links.push({ href: `${base}/archive/${ref}.zip`, label: "Source code (ZIP)", download: true });
+      links.push({ href: `${base}/archive/${ref}.zip`, label: ui.source, download: true });
     }
-    links.push({ href: `${base}/releases`, label: "All releases on GitHub" });
+    links.push({ href: `${base}/releases`, label: ui.releases });
     return links;
   }
 
@@ -86,7 +88,7 @@
     dialog.setAttribute("aria-busy", "true");
     const path = location.pathname;
     status.hidden = false;
-    status.textContent = "Preparing download…";
+    status.textContent = ui.preparing;
     try {
       const response = await fetch(choice.url.href, { credentials: "omit", signal: AbortSignal.timeout(20000) });
       const finalUrl = safeUrl(response.url);
@@ -98,7 +100,7 @@
       closePanel(true);
     } catch (error) {
       status.textContent = error.message === "This script is larger than 1 MiB." ? error.message :
-        "The file could not be downloaded. Select it to try again.";
+        ui.lang !== "en" ? ui.failed : "The file could not be downloaded. Select it to try again.";
     } finally {
       dialog.removeAttribute("aria-busy");
     }
@@ -107,6 +109,7 @@
   function showPanel(message, group, alternatives) {
     closePanel();
     const dialog = document.createElement("section");
+    dialog.lang = ui.lang;
     dialog.id = panelId;
     dialog.dataset.turboTemporary = "";
     dialog.setAttribute("role", "dialog");
@@ -117,12 +120,12 @@
     header.className = "ghe-download-heading";
     const title = document.createElement("h2");
     title.id = panelId + "-title";
-    title.textContent = "Quick Download";
+    title.textContent = ui.quick;
     const close = document.createElement("button");
     close.type = "button";
     close.className = "ghe-button";
     close.textContent = "×";
-    close.setAttribute("aria-label", "Close Quick Download");
+    close.setAttribute("aria-label", ui.close + " · " + ui.quick);
     close.addEventListener("click", () => closePanel(true));
     header.append(title, close);
     const status = document.createElement("p");
@@ -150,7 +153,7 @@
     }
     if (group) {
       const version = document.createElement("p");
-      version.textContent = group.tag + (group.latest ? " · Latest" : group.prerelease ? " · Pre-release" : "");
+      version.textContent = group.tag + (group.latest ? " · " + ui.latest : group.prerelease ? " · " + ui.preview : "");
       dialog.append(version);
       const preferred = GHEDownloadMatch.preferredFiles(group.choices).slice(0, 5);
       if (preferred.length) dialog.append(fileList(preferred));
@@ -158,7 +161,7 @@
       if (other.length || group.allFiles) {
         const details = document.createElement("details");
         const summary = document.createElement("summary");
-        summary.textContent = preferred.length ? "Other files" : "Available files";
+        summary.textContent = preferred.length ? ui.other : ui.available;
         details.append(summary);
         details.addEventListener("toggle", () => {
           if (!details.open || details.childElementCount > 1) return;
@@ -166,7 +169,7 @@
           if (group.allFiles) {
             const all = document.createElement("a");
             all.href = group.allFiles;
-            all.textContent = "View all files on GitHub";
+            all.textContent = ui.allFiles;
             details.append(all);
           }
         });
@@ -197,7 +200,7 @@
     const request = ++revision;
     const current = () => revision === request && path === location.pathname && button;
     button.setAttribute("aria-busy", "true");
-    button.textContent = "Checking…";
+    button.textContent = ui.checking;
     let tag;
     try {
       tag = visibleTag(path);
@@ -235,12 +238,12 @@
       const alternatives = alternateLinks(repository, result.sourceTag, { source, official });
       showPanel(result.notice, groups[0], alternatives);
     } catch {
-      if (current()) showPanel("Could not check releases. Try again.", null,
+      if (current()) showPanel(ui.checkFailed, null,
         alternateLinks(repository, tag, { source: true }));
     } finally {
       if (current()) {
         button.removeAttribute("aria-busy");
-        button.textContent = "Quick Download";
+        button.textContent = ui.quick;
       }
     }
   }
@@ -273,10 +276,11 @@
     mount.dataset.turboTemporary = "";
     if (!actions) mount.className = "ghe-download-row";
     button = document.createElement("button");
+    button.lang = ui.lang;
     button.type = "button";
     button.className = "ghe-button";
     button.id = buttonId;
-    button.textContent = "Quick Download";
+    button.textContent = ui.quick;
     button.setAttribute("aria-haspopup", "dialog");
     button.setAttribute("aria-controls", panelId);
     button.setAttribute("aria-expanded", "false");

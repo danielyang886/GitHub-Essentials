@@ -5,9 +5,11 @@
   const displayModes = ["standalone", "minimal-ui", "window-controls-overlay"]
     .map(mode => matchMedia("(display-mode: " + mode + ")"));
   const group = document.createElement("div");
+  const ui = globalThis.GHELabels;
+  group.lang = ui.lang;
   group.id = "ghe-history-navigation";
   group.setAttribute("role", "group");
-  group.setAttribute("aria-label", "Browsing history");
+  group.setAttribute("aria-label", ui.history);
   const svgNS = "http://www.w3.org/2000/svg";
 
   // Primer Octicons arrow-left-16 and arrow-right-16. See LICENSE.
@@ -36,9 +38,9 @@
     return control;
   }
 
-  const back = button("Go back", "back",
+  const back = button(ui.back, "back",
     "M7.78 12.53a.75.75 0 0 1-1.06 0L2.47 8.28a.75.75 0 0 1 0-1.06l4.25-4.25a.751.751 0 0 1 1.042.018.751.751 0 0 1 .018 1.042L4.81 7h7.44a.75.75 0 0 1 0 1.5H4.81l2.97 2.97a.75.75 0 0 1 0 1.06Z");
-  const forward = button("Go forward", "forward",
+  const forward = button(ui.forward, "forward",
     "M8.22 2.97a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042l2.97-2.97H3.75a.75.75 0 0 1 0-1.5h7.44L8.22 4.03a.75.75 0 0 1 0-1.06Z");
   group.append(back, forward);
 

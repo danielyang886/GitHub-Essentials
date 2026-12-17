@@ -2,15 +2,17 @@ import { createMerge, mergedPage, repositoryOrder } from "./merge.mjs";
 import { addLanguageFacets, copyCard, pageUrl, paginationFor, readResultPage, readSearchPayload, resultArea,
   searchOrder, pageSize } from "./native-results.mjs";
 
+const ui = globalThis.GHELabels;
 const api = globalThis.browser ?? globalThis.chrome;
 const { enabledKey, repositoryQuery } = globalThis.gheSearchScope;
 const retryKey = "gheRepositorySearchRetryAt";
 const toggle = document.createElement("button");
+toggle.lang = ui.lang;
 toggle.id = "ghe-cross-language-toggle";
 toggle.className = "ghe-button";
 toggle.type = "button";
 toggle.textContent = "文/A";
-toggle.setAttribute("aria-label", "Cross-language repository search");
+toggle.setAttribute("aria-label", ui.search);
 
 let enabled = false;
 let changing = false;
@@ -24,7 +26,7 @@ let retryAt = 0;
 function placeToggle() {
   if (!reloadRequired) {
     toggle.setAttribute("aria-pressed", String(enabled));
-    toggle.title = "Cross-language search · " + (enabled ? "On" : "Off");
+    toggle.title = ui.search + " · " + (enabled ? ui.on : ui.off);
   }
   const anchors = 'input[aria-label="Search or jump to"], query-builder input[role="combobox"], ' +
     'header button[aria-haspopup="dialog"][aria-label$=", type / to search"], button[data-target="qbsearch-input.inputButton"]';
@@ -77,8 +79,8 @@ function requireReload() {
   reloadRequired = true;
   restore();
   toggle.removeAttribute("aria-pressed");
-  toggle.textContent = "Reload page";
-  toggle.title = "Reload GitHub to reconnect cross-language search";
+  toggle.textContent = ui.reload;
+  toggle.title = ui.reconnect;
   toggle.setAttribute("aria-label", toggle.title);
 }
 
@@ -86,6 +88,7 @@ function searchStatus(state, text) {
   if (!isCurrent(state)) return;
   if (!state.status) {
     const status = document.createElement("p");
+    status.lang = ui.lang;
     status.className = "ghe-search-status";
     status.setAttribute("role", "status");
     state.slot.before(status);
@@ -183,14 +186,14 @@ function showCount(state, result) {
   const sidebar = app.querySelector('[data-active="true"] [data-testid="resolved-count-label"]');
   const mobile = app.querySelector('[data-testid="type-switcher"] [data-testid="resolved-count-label"]');
 
-  for (const [element, text] of [[accessible, count + " results"], [visible, count + " results"],
+  for (const [element, text] of [[accessible, ui.results.replace("$1", count)], [visible, ui.results.replace("$1", count)],
     [sidebar, count], [mobile, count]]) {
     if (!element) continue;
     const replacement = element.cloneNode(false);
     replacement.removeAttribute("id");
     replacement.removeAttribute("data-react-autofocus");
     replacement.textContent = text;
-    if (result.approximate) replacement.title = "At least " + value + " matching repositories";
+    if (result.approximate) replacement.title = ui.minimum.replace("$1", value);
     element.after(replacement);
     hide(state, element);
     state.added.push(replacement);
@@ -244,7 +247,7 @@ function render(state, result) {
 }
 
 async function supplement(state, query) {
-  state.message = "Searching across languages…";
+  state.message = ui.searching;
   if (state.area.empty) {
     state.area.empty.setAttribute("data-ghe-search-waiting", "");
     searchStatus(state, state.message);
@@ -257,10 +260,10 @@ async function supplement(state, query) {
   if (!isCurrent(state)) return;
   if (result?.query !== query) throw new Error("Search plan unavailable.");
   state.pending = false;
-  if (!result.groups) return result.partial ? "Cross-language results are unavailable for this query." : "";
-  state.message = "Searching across languages…";
+  if (!result.groups) return result.partial ? ui.unsupportedQuery : "";
+  state.message = ui.searching;
   if (state.status) searchStatus(state, state.message);
-  let incomplete = result.partial ? "Some languages could not be searched." : "";
+  let incomplete = result.partial ? ui.partial : "";
   if (!result.partial) state.session.plan = result;
   const signedIn = Boolean(document.querySelector('meta[name="user-login"]')?.content);
   const queries = [query, ...result.groups];
@@ -269,7 +272,7 @@ async function supplement(state, query) {
     getPage(state, value, page, signedIn && value === query ? "same-origin" : "omit", mergeOrder);
 
   const compare = repositoryOrder(order);
-  if (!compare) return "Cross-language results are unavailable for this sort.";
+  if (!compare) return ui.unsupportedSort;
   const cursor = state.session.merge;
   if (!cursor || (cursor.incomplete && state.page === 1 && Date.now() >= retryAt) ||
       cursor.queries.join("\n") !== queries.join("\n")) {
@@ -280,7 +283,7 @@ async function supplement(state, query) {
   const output = await mergedPage(state.session.merge, state.page, compare,
     (value, page) => load(value, page, order), state.abort.signal, order.field === "forks" ? 1 : 2);
   if (output.incomplete) incomplete = Date.now() < retryAt ?
-    "GitHub is limiting additional searches." : "Some languages could not be searched.";
+    ui.limited : ui.partial;
   if (output.rows.length && state.session.merge.streams.some(stream => stream.optional && stream.total > 0) &&
       isCurrent(state)) render(state, output);
   return incomplete;
@@ -313,7 +316,7 @@ function showCachedPage(state) {
   if (!source.listClass) return;
   renderRows(state, { rows, listClass: source.listClass });
   if (state.area.empty) showCount(state, { total: source.items.length, approximate: true });
-  return "GitHub is limiting searches. Showing cached matches only.";
+  return ui.cached;
 }
 
 function sync() {
@@ -400,8 +403,8 @@ function sync() {
     if (!isCurrent(state)) return;
     void supplement(state, query).then(settled, () => {
       if (isCurrent(state) && !api.runtime?.id) requireReload();
-      else settled(Date.now() < retryAt ? "GitHub is limiting additional searches." :
-        "Cross-language results are temporarily unavailable.");
+      else settled(Date.now() < retryAt ? ui.limited :
+        ui.unavailable);
     });
   }, 120);
 }
@@ -425,7 +428,7 @@ api.runtime.onMessage.addListener((message, sender) => {
   const state = active;
   if (sender.id !== api.runtime.id || message?.type !== "ghe-translation-progress" ||
       !state?.pending || message.requestId !== state.requestId || !isCurrent(state)) return;
-  state.message = "Preparing local translations… " + message.ready + " of " + message.total + " ready";
+  state.message = ui.local + " " + message.ready + "/" + message.total;
   if (state.status) searchStatus(state, state.message);
 });
 new MutationObserver(scheduleSync).observe(document.body, {

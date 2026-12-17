@@ -130,7 +130,7 @@ const GHESelection = (() => {
         transfer.throwIfAborted();
         entries[index] = { name: file.path.slice(start), bytes };
         finished++;
-        if (files.length > 1) onProgress("Preparing files (" + finished + "/" + files.length + ")…");
+        if (files.length > 1) onProgress(globalThis.GHELabels.files + " (" + finished + "/" + files.length + ")…");
       }
     }
     try {

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "GitHub Essentials",
   "description": "Search GitHub repositories across languages, download releases, files, or folders, and navigate the GitHub web app.",
-  "version": "0.12.4",
+  "version": "0.13.0",
   "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
   "permissions": ["storage", "offscreen"],
   "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },
@@ -15,7 +15,7 @@
   "content_scripts": [
     {
       "matches": ["https://github.com/*"],
-      "js": ["download/match.js", "download/github-web.js", "download/release-page.js", "download/zip.js",
+      "js": ["ui.js", "download/match.js", "download/github-web.js", "download/release-page.js", "download/zip.js",
         "download/selection.js", "download/page.js", "download/selection-page.js", "search/scope.js", "search/content.js",
         "navigation/page.js"],
       "css": ["download/page.css", "download/selection-page.css", "search/page.css", "navigation/page.css"],

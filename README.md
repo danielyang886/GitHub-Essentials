@@ -12,12 +12,14 @@
 
 GitHub Essentials is a lightweight browser extension for searching repositories across languages, downloading releases, files, or folders, and navigating the GitHub web app.
 
-**Active Development** · **Current development version 0.12.4** · **Last updated 2026-12-12**
+**Active Development** · **Current development version 0.13.0** · **Last updated 2026-12-17**
 
 The extension offers two ways to download from public repositories.
 
 - Click the light blue **Quick Download** button. A clear device match starts downloading immediately. If you have a choice to make, the pop-up shows the closest matches first.
 - On a repository home page or in a subdirectory, click the light blue download icon beside a file or folder. Downloads use the current branch, tag, or commit. Files keep their names, folders download as a ZIP with the folder’s name and contents, and the browser stays on the current page.
+
+Download, search and navigation controls follow your browser language. The extension supports 17 interface languages and falls back to English. Some technical errors remain in English.
 
 ### Install the development version
 
@@ -58,9 +60,9 @@ In a standalone Chrome or Edge app window, **Go back** and **Go forward** sit be
 
 ### Recent updates
 
+- **0.13.0 · 2026-12-17** Show download, search and navigation controls in 17 languages based on the browser language.
 - **0.12.4 · 2026-12-12** Reuse recent search pages, retry untranslated phrases, and keep merged results in order across navigation.
 - **0.12.3 · 2026-12-12** Keep cross-language results when switching between Best match and Most stars, and avoid unnecessary page requests.
-- **0.12.2 · 2026-12-11** Show a reload action when search loses its connection after an extension update, and keep public file and folder downloads available from open tabs.
 
 [View commit history](../../commits/main/)
 
@@ -94,12 +96,14 @@ Project code is licensed under MIT. Bundled translation engines, downloaded mode
 
 GitHub 必装工具是一款轻量浏览器扩展，用于跨语言搜索仓库、下载发布文件及指定文件或文件夹，并在 GitHub 网页应用中前进或返回。
 
-**持续开发** · **当前开发版 0.12.4** · **最新更新 2026-12-12**
+**持续开发** · **当前开发版 0.13.0** · **最新更新 2026-12-17**
 
 扩展为公开仓库提供两种下载方式。
 
 - 点击浅蓝色的快速下载按钮。设备适配明确时直接下载。需要选择时，弹窗优先列出最匹配的文件。
 - 在仓库首页或子目录里，点击文件名或文件夹名右侧的浅蓝色下载图标。下载使用当前分支、标签或提交。扩展以原名发起文件下载，将文件夹及其下级内容打包为同名 ZIP，浏览器留在原页。
+
+下载、搜索和导航控件跟随浏览器语言，支持 17 种界面语言，其他语言默认显示英文。部分技术错误仍以英文显示。
 
 ### 安装开发版
 
@@ -140,9 +144,9 @@ GitHub 必装工具是一款轻量浏览器扩展，用于跨语言搜索仓库�
 
 ### 最近更新
 
+- **0.13.0 · 2026-12-17** 下载、搜索和导航控件随浏览器语言显示，支持 17 种语言。
 - **0.12.4 · 2026-12-12** 复用近期搜索页面，重试未译短语，改善翻页和前进后退时的结果顺序。
 - **0.12.3 · 2026-12-12** 切换最佳匹配和最多星标时保留跨语言搜索结果，减少重复请求和不必要的翻页请求。
-- **0.12.2 · 2026-12-11** 扩展更新后，搜索连接失效时提供刷新按钮，已打开的标签页仍可下载公开文件和文件夹。
 
 [查看提交历史](../../commits/main/)
 

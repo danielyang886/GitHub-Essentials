@@ -152,7 +152,9 @@ export function paginationFor(original, page, pages, source) {
   const nav = document.createElement("nav");
   nav.className = source?.className || "prc-Pagination-PaginationContainer-HEhGo";
   nav.dataset.component = "Pagination";
-  nav.setAttribute("aria-label", "Pagination");
+  const ui = globalThis.GHELabels;
+  nav.lang = ui.lang;
+  nav.setAttribute("aria-label", ui.pagination);
   nav.setAttribute("data-ghe-search-list", "");
   const steps = document.createElement("div");
   steps.className = source?.firstElementChild?.className || "prc-Pagination-TablePaginationSteps-cAXs3";
@@ -167,6 +169,13 @@ export function paginationFor(original, page, pages, source) {
     link.className = linkClass;
     link.dataset.component = "Pagination." + type;
     if (!link.textContent) link.textContent = text;
+    else if (originalLink) {
+      const walker = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        if (/^(Previous|Next)$/.test(node.data.trim())) node.data = node.data.replace(/Previous|Next/, text);
+      }
+    }
     link.setAttribute("aria-label", label);
     if (target < 1 || target > pages) {
       link.removeAttribute("href");
@@ -180,7 +189,7 @@ export function paginationFor(original, page, pages, source) {
     steps.append(link);
   }
 
-  addLink(page - 1, "Previous Page", "PreviousPage", "Previous");
+  addLink(page - 1, ui.previous, "PreviousPage", ui.previous);
   let last = 0;
   for (const value of [...new Set([1, page - 2, page - 1, page, page + 1, page + 2, pages])]
     .filter(value => value >= 1 && value <= pages).sort((a, b) => a - b)) {
@@ -192,10 +201,10 @@ export function paginationFor(original, page, pages, source) {
       ellipsis.setAttribute("role", "presentation");
       steps.append(ellipsis);
     }
-    addLink(value, "Page " + value, "Page", String(value));
+    addLink(value, ui.page.replace("$1", value), "Page", String(value));
     last = value;
   }
-  addLink(page + 1, "Next Page", "NextPage", "Next");
+  addLink(page + 1, ui.next, "NextPage", ui.next);
   return nav;
 }
 

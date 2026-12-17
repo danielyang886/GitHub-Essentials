@@ -1,6 +1,8 @@
 (() => {
   "use strict";
 
+  const ui = globalThis.GHELabels;
+
   const cellSelector = ".react-directory-row .react-directory-filename-cell";
   let page = location.pathname;
   let job, notice, returnFocus;
@@ -8,6 +10,7 @@
   function setStatus(message) {
     if (!notice) {
       notice = document.createElement("div");
+      notice.lang = ui.lang;
       notice.className = "ghe-selection-notice";
       notice.dataset.turboTemporary = "";
       const status = document.createElement("span");
@@ -16,7 +19,7 @@
       dismiss.type = "button";
       dismiss.className = "ghe-button";
       dismiss.textContent = "×";
-      dismiss.setAttribute("aria-label", "Dismiss download message");
+      dismiss.setAttribute("aria-label", ui.close);
       dismiss.onclick = () => { notice.remove(); returnFocus?.focus({ preventScroll: true }); };
       notice.append(status, dismiss);
     }
@@ -78,7 +81,7 @@
     if (!target || button.hasAttribute("aria-busy")) return;
     if (page !== location.pathname) resetPage();
     if (job) {
-      setStatus("A download is in progress. Wait for it to finish, then select the next item.");
+      setStatus(ui.busy);
       return;
     }
     const controller = new AbortController();
@@ -86,13 +89,13 @@
     job = controller;
     returnFocus = button;
     button.setAttribute("aria-busy", "true");
-    setStatus("Preparing download…");
+    setStatus(ui.preparing);
     try {
       const item = displayedItem(target, link.title);
       await GHESelection.download(item, signal, message => { if (!signal.aborted) setStatus(message); });
-      if (!signal.aborted) setStatus("Download started.");
+      if (!signal.aborted) setStatus(ui.started);
     } catch (error) {
-      if (!signal.aborted) setStatus(error.message || "Could not prepare this download. Try again.");
+      if (!signal.aborted) setStatus(error.message || ui.failed);
     } finally {
       button.removeAttribute("aria-busy");
       if (job === controller) job = null;
@@ -110,6 +113,7 @@
     if (!button) {
       button = document.createElement("button");
       button.type = "button";
+      button.lang = ui.lang;
       button.className = "ghe-button ghe-row-download";
       button.dataset.turboTemporary = "";
       const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -122,7 +126,7 @@
       button.addEventListener("click", start);
       cell.append(button);
     }
-    const label = "Download " + target.kind + ": " + link.textContent.trim();
+    const label = (target.kind === "folder" ? ui.folder : ui.file) + ": " + link.textContent.trim();
     button.title = label;
     button.setAttribute("aria-label", label);
   }
